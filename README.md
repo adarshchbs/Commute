@@ -36,7 +36,7 @@ The build runs the helper simulations and Swift tests. The installer checks for 
 ## Use
 
 1. Disconnect the charger and connect to Wi-Fi or a hotspot.
-2. Click the purple ringed planet in the menu bar. The icon stays the same when paused. Check for **Ready for lid close** and set the limits.
+2. Click the ringed planet in the menu bar. Its color follows the menu bar appearance. Check for **Ready for lid close** and set the limits.
 3. Close the lid normally. Once the lid switch confirms closure, Commute turns on Low Power Mode for battery power and checks that macOS applied it. The menu shows the current mode, so **Off** before closure is fine. If activation fails, Commute releases the sleep override.
 
 Opening the lid or reaching a limit ends the session. Commute restores your previous battery mode if it changed it, leaves any later manual change in place and never changes the charger profile. A partial closure does not switch modes.

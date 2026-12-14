@@ -53,7 +53,7 @@ final class Model: ObservableObject {
     }
 }
 
-// Use the same full-color resource as Finder, including when paused.
+// The panel uses Finder’s artwork. macOS tints the menu bar silhouette.
 @MainActor
 private enum AppIcon {
     static let artwork: NSImage = {
@@ -67,8 +67,11 @@ private enum AppIcon {
     }()
 
     static let menu: NSImage = {
-        let image = artwork.copy() as! NSImage
-        image.size = NSSize(width: 22, height: 22)
+        guard let url = Bundle.main.url(forResource: "EveningStarTemplate", withExtension: "svg"),
+              let image = NSImage(contentsOf: url), image.isValid else {
+            preconditionFailure("Missing or unreadable menu bar icon")
+        }
+        image.isTemplate = true
         return image
     }()
 }
@@ -91,7 +94,7 @@ struct CommuteMenu: App {
             Panel(updates: updates, model: model)
         } label: {
             Image(nsImage: AppIcon.menu)
-                .renderingMode(.original)
+                .renderingMode(.template)
                 .accessibilityLabel(model.limits.enabled ? "Commute" : "Commute paused")
                 .help(model.limits.enabled ? "Commute" : "Commute paused")
                 .task {

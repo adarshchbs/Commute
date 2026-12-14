@@ -7,7 +7,7 @@ Helper/build.sh
 app=build/Commute.app/Contents
 mkdir -p "$app/MacOS" "$app/Resources"
 Tools/icon.sh
-cp build/Commute.icns Resources/update.pub LICENSE "$app/Resources/"
+cp build/Commute.icns Resources/EveningStarTemplate.svg Resources/update.pub LICENSE "$app/Resources/"
 cp App/Info.plist "$app/"
 plutil -lint "$app/Info.plist"
 swiftc -target arm64-apple-macosx14.0 -swift-version 6 -warnings-as-errors -parse-as-library App/Model.swift App/Updates.swift Tools/UpdateTests.swift Tests.swift -o build/Tests

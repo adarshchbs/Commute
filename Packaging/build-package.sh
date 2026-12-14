@@ -36,6 +36,7 @@ packaged="$stage/expanded/Payload/Applications/Commute.app"
 codesign --verify --strict "$packaged"
 icon="$(plutil -extract CFBundleIconFile raw -o - "$packaged/Contents/Info.plist")"
 cmp build/Commute.icns "$packaged/Contents/Resources/$icon"
+cmp Resources/EveningStarTemplate.svg "$packaged/Contents/Resources/EveningStarTemplate.svg"
 (cd "$stage/expanded/Scripts" && shasum -a 256 -c checksums && ./commute --test)
 for file in "$stage/expanded/Scripts/"{preinstall,postinstall,install.sh,start-menu.sh}; do bash -n "$file"; done
 mv -f "$stage/Commute.pkg" "$pkg"
