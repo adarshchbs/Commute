@@ -117,7 +117,7 @@ struct Panel: View {
                 metric("Battery", "battery.75percent", data.map { $0.battery < 0 ? "—" : "\($0.battery)%" } ?? "—")
                 Divider().frame(height: 32)
                 metric("Pack temp", "thermometer.medium", data.map { $0.heat > 0 ? String(format: "%.1f°C", $0.heat) : "—" } ?? "—")
-                    .help("Highest of three battery temperature sensors")
+                    .help("Highest battery reading from TB0T, TB1T and TB2T")
                 Divider().frame(height: 32)
                 metric("Low Power", "leaf", data.map { $0.low ? "On" : "Off" } ?? "—")
             }

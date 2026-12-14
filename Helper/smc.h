@@ -17,6 +17,7 @@ static bool smcOpen(void) {
     return r==0;
 }
 static double readTemperature(uint32_t key){
+    if (!smc) return NAN;
     SMCRequest in={.key=key,.command=9}, out={};
     size_t len=sizeof out;
     if(IOConnectCallStructMethod(smc,2,&in,sizeof in,&out,&len)||out.result||len!=sizeof out)return NAN;

@@ -60,21 +60,32 @@ static Reading sample(void) {
         !stat("/dev/console",&st) && st.st_uid==ownerUID,
         {readTemperature('TB0T'),readTemperature('TB1T'),readTemperature('TB2T')}};
 }
-static const char *cutoff(Reading r,double elapsed) {
+// Confirmed limits always take priority, even if another sensor failed.
+static const char *confirmed(Reading r, double elapsed) {
     if (!limits.valid) return "settings unavailable";
     if (!limits.enabled) return "paused";
     if (elapsed>=limits.minutes*60) return "time limit";
-    if (r.pct<0 || r.pct>100 || r.plugged<0) return "battery status unavailable";
-    if (r.pct<=limits.reserve) return "battery reserve";
+    if (r.pct>=0 && r.pct<=limits.reserve) return "battery reserve";
     if (r.thermal!=NSProcessInfoThermalStateNominal) return "thermal pressure";
-    for (int i=0;i<3;i++) {
-        if (!isfinite(r.t[i]) || r.t[i]<1) return "invalid temperature";
+    for (int i=0;i<3;i++)
         if (r.t[i]>=limits.temperature) return "battery temperature cutoff";
-    }
-    if (r.plugged) return "external power";
+    if (r.plugged>0) return "external power";
     if (!r.low) return "Low Power Mode off";
     if (!r.owner) return "console user changed";
     return NULL;
+}
+static const char *missingTemperature(Reading r) {
+    static const char *keys[]={"TB0T unavailable","TB1T unavailable","TB2T unavailable"};
+    for (int i=0;i<3;i++)
+        if (!isfinite(r.t[i]) || r.t[i]<1) return keys[i];
+    return NULL;
+}
+static const char *missing(Reading r) {
+    if (r.pct<0 || r.pct>100 || r.plugged<0) return "battery status unavailable";
+    return missingTemperature(r);
+}
+static const char *cutoff(Reading r,double elapsed) {
+    return confirmed(r,elapsed) ?: missing(r);
 }
 static void report(Reading r,const char *event) {
     int shut=lid();
@@ -147,18 +158,43 @@ static Action step(State *s, double time, int a, int shut, bool eligible) {
         return Wait;
     }
     // The hinge predicts closure. Once the OS confirms it, use the OS lid
-    // switch until reopening. An unreadable switch always releases the override.
+    // switch until reopening. The retry policy runs before this transition.
     if (s->mode==Closed) {
         if (eligible && shut==1 && time-s->since<limits.minutes*60) return Wait;
         s->mode=Blocked;
         return Release;
     }
-    if (eligible && shut>=0 && a>=0) {
+    if (eligible && (shut==1 || (shut==0 && a>=0))) {
         if (s->mode==Closing && time-s->since<5 && shut==1) { *s=(State){Closed,0,time}; return Darken; }
         if (s->mode==Closing && time-s->since<5 && a<=48) return Wait;
     }
     s->mode=Blocked;
     return Release;
+}
+
+// A single deadline covers the entire gap, even if the failing input changes.
+// We never fabricate readings and never start a session with an incomplete sample.
+typedef struct { double deadline; } Recovery;
+static Action monitor(State *state, Recovery *gap, double time, int a, int shut,
+                      int flag, Reading r, const char **reason) {
+    double elapsed=state->mode==Closed ? time-state->since : 0;
+    *reason=confirmed(r,elapsed);
+    if (!*reason && flag==0) *reason="sleep setting changed";
+    if (!*reason && (shut==0 && state->mode==Closed)) *reason="Lid open";
+    if (!*reason && state->mode==Closing && time-state->since>=5) *reason="Closing timeout";
+    if (!*reason) {
+        const char *failure=missing(r);
+        if (shut<0) failure="lid switch unavailable";
+        else if (flag<0) failure="sleep setting unavailable";
+        else if (state->mode==Closing && shut==0 && a<0) failure="hinge angle unavailable";
+        if (failure) {
+            if (!gap->deadline) gap->deadline=time+2.0;
+            *reason=failure;
+            if (time<gap->deadline) return Wait;
+        }
+    }
+    gap->deadline=0;
+    return step(state,time,a,shut,!*reason);
 }
 
 static int run(void) {
@@ -167,6 +203,7 @@ static int run(void) {
     if (!setup()) { eventLog(@"Sensor setup failed"); return 1; }
     limits=loadLimits();
     State state={Blocked,0,0};
+    Recovery gap={0};
     Reading r=sample();
     report(r,cutoff(r,0) ?: "Ready");
     double nextSample=0, nextLog=0, nextLid=0;
@@ -175,7 +212,13 @@ static int run(void) {
         double time=now();
         bool active=state.mode==Closing || state.mode==Closed;
         if (active) alarm(10);
-        if (time>=nextSample) {
+        if (time>=nextSample || gap.deadline) {
+            if (missingTemperature(r)) {
+                // A power transition can invalidate the controller connection.
+                if (smc) IOServiceClose(smc);
+                smc=IO_OBJECT_NULL;
+                if (!smcOpen()) smc=IO_OBJECT_NULL;
+            }
             Limits updated=loadLimits();
             if (updated.valid!=limits.valid || updated.enabled!=limits.enabled ||
                 updated.minutes!=limits.minutes || updated.reserve!=limits.reserve ||
@@ -188,15 +231,23 @@ static int run(void) {
         }
         const char *reason=cutoff(r,state.mode==Closed ? time-state.since : 0);
         if (active || time>=nextLid) { shut=lid(); nextLid=time+1; }
-        int a=state.mode==Closed ? -1 : angle();
+        int a=state.mode==Closed || shut==1 ? -1 : angle();
         if (state.mode==Ready && a<=45 && state.peak-a>=3) {
             shut=lid(); limits=loadLimits(); r=sample(); reason=cutoff(r,0);
         }
-        if (active && disabled()!=1) reason="sleep setting changed";
-        if (active && shut<0) reason="lid switch unavailable";
-        if (state.mode==Closing && a<0) reason="hinge angle unavailable";
         if (state.mode==Ready && shut==1) report(r,reason ?: "No override before closure");
-        Action action=step(&state,time,a,shut,!reason);
+        Action action;
+        if (active) {
+            bool wasRetrying=gap.deadline!=0;
+            int flag=disabled();
+            time=now();
+            action=monitor(&state,&gap,time,a,shut,flag,r,&reason);
+            if (!wasRetrying && gap.deadline) eventLog(@"Retrying sensor reads: %s",reason);
+            if (wasRetrying && !gap.deadline && action!=Release)
+                eventLog(@"Readings recovered; original session deadline retained");
+        } else {
+            action=step(&state,time,a,shut,!reason);
+        }
         if (action==Arm) {
             if (stopping) break;
             if (!arm()) state.mode=Blocked;
@@ -207,11 +258,12 @@ static int run(void) {
         } else if (action==Release) {
             report(r,reason ?: (shut==0 ? "Lid open" : "Closing timeout"));
             restore();
-        } else if (state.mode==Closed && time>=nextLog) {
+        } else if (state.mode==Closed && !gap.deadline && time>=nextLog) {
             report(r,"Closed session running"); nextLog=time+60;
         }
         // Poll the hinge only at high frequency when a closure can start.
-        usleep(state.mode==Closed ? 250000 : state.mode==Closing ? 25000 : reason ? 500000 : 40000);
+        usleep(gap.deadline ? 100000 : state.mode==Closed ? 250000 :
+               state.mode==Closing ? 25000 : reason ? 500000 : 40000);
     }
     if (marked()) restore();
     return 0;
@@ -280,6 +332,7 @@ static int test(void) {
     s=closed;assert(step(&s,5,0,-1,true)==Release);
     s=(State){Closing,40,0};assert(step(&s,5,30,0,true)==Release);
     s=(State){Ready,99,0};assert(step(&s,0,30,0,false)==Wait);
+    #include "recovery-tests.h"
     puts("PASS: limits, sensor errors, lid transitions, abort, reopen, closed lockout");
     return 0;
 }

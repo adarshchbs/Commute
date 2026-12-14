@@ -1,0 +1,47 @@
+// Included in test() alongside the state-machine fixtures.
+{
+    Reading good={80,0,0,true,true,{30,30,30}};
+    const char *why=NULL;
+    for (int fault=0;fault<6;fault++) {
+        Reading bad=good;
+        if (fault<3) bad.t[fault]=NAN;
+        if (fault==3) bad.pct=-1;
+        int latch=fault==4 ? -1 : 1;
+        int flag=fault==5 ? -1 : 1;
+        Recovery gap={0};
+        State session=closed;
+        assert(monitor(&session,&gap,10,-1,latch,flag,bad,&why)==Wait);
+        assert(gap.deadline==12 && why);
+        assert(monitor(&session,&gap,11.9,-1,1,1,good,&why)==Wait);
+        assert(!why && !gap.deadline && session.since==closed.since);
+        assert(monitor(&session,&gap,20,-1,latch,flag,bad,&why)==Wait);
+        assert(monitor(&session,&gap,21.9,-1,-1,1,good,&why)==Wait);
+        assert(monitor(&session,&gap,22,-1,-1,1,good,&why)==Release);
+        assert(!gap.deadline && session.mode==Blocked);
+    }
+    for (int trigger=0;trigger<7;trigger++) {
+        Recovery gap={0};
+        State session=closed;
+        Reading bad=good;
+        bad.t[0]=NAN;
+        assert(monitor(&session,&gap,closed.since+7199,-1,1,1,bad,&why)==Wait);
+        if (trigger==0) bad.pct=50;
+        if (trigger==1) bad.t[2]=35;
+        if (trigger==2) bad.thermal=1;
+        if (trigger==3) bad.plugged=1;
+        if (trigger==4) bad.low=false;
+        double when=closed.since+(trigger==5 ? 7200 : 7199.5);
+        assert(monitor(&session,&gap,when,-1,trigger==6 ? 0 : 1,1,bad,&why)==Release);
+        assert(why && !gap.deadline);
+    }
+    Recovery gap={0};
+    State session={Closing,44,1};
+    assert(monitor(&session,&gap,1.2,-1,1,1,good,&why)==Darken);
+    for (int tick=1;tick<28800;tick++) {
+        int shut=tick%127==0 ? -1 : 1;
+        assert(monitor(&session,&gap,1.2+tick*0.25,-1,shut,1,good,&why)==Wait);
+    }
+    assert(monitor(&session,&gap,7201.2,-1,1,1,good,&why)==Release);
+    assert(!strcmp(why,"time limit"));
+    puts("PASS: two-hour replay, read retries, rotating gaps and simultaneous limits");
+}

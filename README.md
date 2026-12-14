@@ -11,7 +11,7 @@ Commute keeps an Apple silicon MacBook awake on battery when you close the lid. 
 
 *Native menu views with sample readings.*
 
-**Beta.** Commute requires macOS 14 or later and an Apple silicon MacBook with a compatible lid-angle sensor and three battery temperature sensors. Sensor availability varies by model and macOS version.
+**Beta.** Commute requires macOS 14 or later and an Apple silicon MacBook with a compatible lid-angle sensor and readable battery temperature keys. Sensor availability varies by model and macOS version.
 
 Use a stable, ventilated surface. Running a Mac inside a closed bag can trap heat. Apple’s [10–35°C operating range](https://support.apple.com/en-ie/102336) describes the surrounding air. Commute’s battery sensors cannot measure that air or guarantee safe operation in a bag.
 
@@ -43,11 +43,13 @@ The build runs the helper simulations and Swift tests. The installer checks for 
 | --- | --- | --- |
 | Time closed | 2 hours | 5–120 minutes |
 | Battery reserve | 50% | 30–90%, in 5-point steps |
-| Hottest monitored battery sensor | 35°C | 30–35°C |
+| Highest battery reading | 35°C | 30–35°C |
 
 The reserve is the charge you want left when the Mac sleeps. At or below that percentage, the helper declines to start a new session. Reset restores the three defaults and leaves the switch alone. **Quit Menu** closes the interface. To pause automatic activation, turn off the switch.
 
-The helper also ends the session if macOS reports elevated thermal pressure, a required sensor or setting becomes unavailable, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
+Commute uses the highest of the SMC battery readings `TB0T`, `TB1T` and `TB2T`. Some readings may be aggregates. The 35°C default is a project setting.
+
+The helper also ends the session if macOS reports elevated thermal pressure, settings become invalid, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
 
 ## Verify and troubleshoot
 
@@ -59,7 +61,7 @@ tail -20 /var/log/local.commute-sleep.log
 launchctl print system/local.commute-sleep
 ```
 
-The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shut, the helper relies on the separate lid switch. A missing switch reading ends the session. The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records an active override. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
+The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shut, the helper relies on the separate lid switch. An active session retries missing sensor readings for up to two seconds. A single deadline covers the gap, even if a different reading fails. A valid cutoff still ends the session immediately. The helper logs recovery or the reason it stopped. It never starts a session with missing readings. The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records an active override. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
 
 ## What gets installed
 
