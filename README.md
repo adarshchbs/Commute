@@ -65,3 +65,7 @@ sudo ./Helper/uninstall.sh
 ```
 
 The menu removal script moves the app to the Trash. The helper removal script leaves the settings and log on disk.
+
+## License
+
+[MIT](LICENSE) © 2026 adarshchbs
