@@ -1,0 +1,185 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class Model: ObservableObject {
+    @Published var snapshot: Snapshot?
+    @Published var limits = Limits()
+    @Published var session: Session?
+    @Published var readError: String?
+    @Published var saveError: String?
+    @Published var logError: String?
+    private var changes = 0
+
+    func refresh() async {
+        let version = changes
+        do {
+            let value = try await Task.detached { try Snapshot.read() }.value
+            guard version == changes else { return }
+            snapshot = value
+            if value.valid { limits = value.limits }
+            readError = nil
+        } catch {
+            snapshot = nil
+            readError = error.localizedDescription
+        }
+        do {
+            session = try await Task.detached { try Session.readLog() }.value
+            logError = nil
+        } catch {
+            logError = error.localizedDescription
+        }
+    }
+
+    func save(_ value: Limits) {
+        do {
+            try value.write()
+            changes += 1
+            limits = value
+            saveError = nil
+            Task { await refresh() }
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    func setting<T>(_ keyPath: WritableKeyPath<Limits, T>) -> Binding<T> {
+        Binding(get: { self.limits[keyPath: keyPath] }, set: { newValue in
+            var updated = self.limits
+            updated[keyPath: keyPath] = newValue
+            self.save(updated)
+        })
+    }
+}
+
+@main
+struct CommuteMenu: App {
+    @StateObject private var model = Model()
+    var body: some Scene {
+        MenuBarExtra {
+            Panel(model: model)
+        } label: {
+            Image(systemName: model.limits.enabled ? "laptopcomputer" : "pause.circle")
+                .accessibilityLabel("Commute")
+                .help("Commute")
+                .task { await model.refresh() }
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct Panel: View {
+    @ObservedObject var model: Model
+    private var data: Snapshot? { model.snapshot }
+    private var ready: Bool { data?.reason == "ready" || data?.reason == "session active" }
+    private var statusColor: Color { ready ? .green : (data?.reason == "paused" ? .secondary : .orange) }
+    private let teal = Color(nsColor: .systemTeal)
+    private var timeLabel: String {
+        let m = model.limits.minutes
+        return m % 60 == 0 ? "\(m / 60) hr" : m < 60 ? "\(m) min" : "1 hr \(m - 60) min"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Commute").font(.system(size: 17, weight: .semibold))
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
+                        Text(model.readError != nil ? "Helper unavailable" : data?.title ?? "Checking Mac…")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Toggle("Automatic on lid close", isOn: model.setting(\.enabled))
+                    .labelsHidden().toggleStyle(.switch).tint(teal)
+                    .help("Keep working when you close the lid on battery power")
+                    .disabled(data?.valid != true)
+            }
+            if let error = model.saveError ?? model.readError {
+                Text(error).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 0) {
+                metric("Battery", "battery.75percent", data.map { $0.battery < 0 ? "—" : "\($0.battery)%" } ?? "—")
+                Divider().frame(height: 32)
+                metric("Pack temp", "thermometer.medium", data.map { $0.heat > 0 ? String(format: "%.1f°C", $0.heat) : "—" } ?? "—")
+                    .help("Highest of three battery temperature sensors")
+                Divider().frame(height: 32)
+                metric("Low Power", "leaf", data.map { $0.low ? "On" : "Off" } ?? "—")
+            }
+            .padding(.vertical, 11)
+            .background(teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Sleep at the first limit").font(.headline)
+                    Spacer()
+                    Button("Reset") {
+                        var defaults = Limits()
+                        defaults.enabled = model.limits.enabled
+                        model.save(defaults)
+                    }.buttonStyle(.link).font(.callout)
+                    .disabled(model.limits == Limits(enabled: model.limits.enabled))
+                    .help("Restore 2 hours, 50% and 35°C")
+                }
+                limit("Time closed", "timer", timeLabel, model.setting(\.minutes), 5...120, 5)
+                limit("Battery reserve", "battery.50percent", "\(model.limits.reserve)%", model.setting(\.reserve), Limits.reserveRange, 5)
+                limit("Battery temperature", "thermometer.medium", "\(model.limits.temperature)°C", model.setting(\.temperature), 30...35, 1)
+            }
+            .disabled(data?.valid != true)
+            Text("Requires Low Power Mode on battery. Elevated thermal pressure also ends the session. Keep vents clear.")
+                .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Last session").font(.callout.weight(.medium))
+                    Text(model.logError ?? model.session?.summary ?? "No completed session")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button { NSWorkspace.shared.open(logURL) } label: {
+                    Image(systemName: "doc.plaintext")
+                }.help("Open session log").accessibilityLabel("Open session log")
+            }
+            Divider()
+            HStack {
+                Button("Battery Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                Spacer()
+                Button("Quit Menu") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q").help("Quits the menu only. Use the switch to pause automatic activation.")
+            }
+            .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(16).frame(width: 344).fixedSize(horizontal: false, vertical: true)
+        .task {
+            while !Task.isCancelled {
+                await model.refresh()
+                do { try await Task.sleep(for: .seconds(4)) }
+                catch is CancellationError { return }
+                catch { model.readError = error.localizedDescription; return }
+            }
+        }
+    }
+
+    private func metric(_ name: String, _ icon: String, _ value: String) -> some View {
+        VStack(spacing: 5) {
+            Label(name, systemImage: icon).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func limit(_ title: String, _ icon: String, _ value: String, _ binding: Binding<Int>,
+                       _ range: ClosedRange<Int>, _ step: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
+            Text(title)
+            Spacer()
+            Text(value).monospacedDigit().fontWeight(.medium)
+            Stepper(title, value: binding, in: range, step: step)
+                .labelsHidden().accessibilityValue(value)
+        }
+    }
+}

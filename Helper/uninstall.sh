@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+[[ $EUID == 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+name=local.commute-sleep
+helper=/Library/PrivilegedHelperTools/$name
+plist=/Library/LaunchDaemons/$name.plist
+if launchctl print "system/$name" >/dev/null 2>&1; then
+    launchctl bootout system "$plist"
+fi
+if [[ -e "$helper.active" ]]; then
+    pmset -a disablesleep 0
+    unlink "$helper.active"
+fi
+if [[ -e "$plist" ]]; then unlink "$plist"; fi
+if [[ -e "$helper" ]]; then unlink "$helper"; fi
+echo "Removed the commute helper. The session log is in /var/log/$name.log"

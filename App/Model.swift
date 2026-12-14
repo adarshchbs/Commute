@@ -1,0 +1,130 @@
+import Foundation
+import Darwin
+
+struct Limits: Equatable, Sendable {
+    var enabled = true
+    var minutes = 120
+    static let reserveRange = 30...90
+    var reserve = 50
+    var temperature = 35
+
+    var record: Data {
+        Data(String(format: "%d %03d %02d %02d\n", enabled ? 1 : 0, minutes, reserve, temperature).utf8)
+    }
+
+    func write(to path: String = "/Library/Application Support/local.commute-sleep/limits") throws {
+        guard (5...120).contains(minutes), Self.reserveRange.contains(reserve),
+              (30...35).contains(temperature) else { throw SettingsError.invalid }
+        let fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        var state = stat()
+        guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFREG,
+              state.st_uid == getuid(), state.st_mode & 0o077 == 0, state.st_size == 12,
+              state.st_nlink == 1 else { throw SettingsError.invalid }
+        let bytes = record
+        let written = bytes.withUnsafeBytes { pwrite(fd, $0.baseAddress, $0.count, 0) }
+        guard written == bytes.count, fsync(fd) == 0 else { throw SettingsError.write }
+    }
+}
+
+enum SettingsError: LocalizedError {
+    case invalid, write, helper
+    var errorDescription: String? {
+        switch self {
+        case .invalid: "Check the helper’s settings file and permissions."
+        case .write: "Couldn’t save the new settings. Check the helper log."
+        case .helper: "The commute helper isn’t responding."
+        }
+    }
+}
+
+struct Snapshot: Decodable, Sendable {
+    let battery: Int
+    let heat: Double
+    let thermal: Int
+    let low: Bool
+    let reason: String
+    let valid: Bool
+    let enabled: Bool
+    let minutes: Int
+    let reserve: Int
+    let temperature: Int
+    var limits: Limits {
+        Limits(enabled: enabled, minutes: minutes, reserve: reserve, temperature: temperature)
+    }
+    var title: String {
+        switch reason {
+        case "ready": "Ready for lid close"
+        case "paused": "Paused"
+        case "external power": "Waiting for battery power"
+        case "Low Power Mode off": "Turn on Low Power Mode"
+        case "battery reserve": "Battery reserve reached"
+        case "battery temperature cutoff": "Battery too warm"
+        case "thermal pressure": "Mac is cooling down"
+        case "session active": "Keeping Mac awake"
+        default: reason.prefix(1).uppercased() + reason.dropFirst()
+        }
+    }
+
+    static func read() throws -> Snapshot {
+        let status = try command("/bin/launchctl", ["print", "system/local.commute-sleep"])
+        guard String(decoding: status, as: UTF8.self).contains("state = running") else {
+            throw SettingsError.helper
+        }
+        let data = try command("/Library/PrivilegedHelperTools/local.commute-sleep", ["--json"])
+        return try JSONDecoder().decode(Snapshot.self, from: data)
+    }
+
+    private static func command(_ file: String, _ args: [String]) throws -> Data {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: file)
+        process.arguments = args
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw SettingsError.helper }
+        return data
+    }
+}
+
+let logURL = URL(fileURLWithPath: "/var/log/local.commute-sleep.log")
+
+struct Session: Sendable {
+    let end: Date
+    let duration: Int
+    let reason: String
+    var summary: String {
+        let length = duration < 60 ? "\(duration)s" : "\(duration / 60)m \(duration % 60)s"
+        return "\(end.formatted(.relative(presentation: .numeric))) · \(length) · \(reason)"
+    }
+
+    static func latest(in text: String) -> Session? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+        var stop: (Date, String)?
+        for line in text.split(separator: "\n").reversed() {
+            guard line.count > 26, line.contains(" | charge ") else { continue }
+            let event = String(line.dropFirst(26).prefix(while: { $0 != "|" })).trimmingCharacters(in: .whitespaces)
+            if event == "Closed session running" { continue }
+            guard let date = formatter.date(from: String(line.prefix(25))) else { continue }
+            if event == "Closed session started" {
+                guard let (end, reason) = stop, end >= date else { continue }
+                return Session(end: end, duration: Int(end.timeIntervalSince(date)), reason: reason)
+            }
+            if event != "Ready" { stop = (date, event) }
+        }
+        return nil
+    }
+
+    static func readLog() throws -> Session? {
+        let file = try FileHandle(forReadingFrom: logURL)
+        defer { file.closeFile() }
+        let end = try file.seekToEnd()
+        try file.seek(toOffset: end > 65536 ? end - 65536 : 0)
+        return latest(in: String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self))
+    }
+}

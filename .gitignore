@@ -1,0 +1,18 @@
+build/
+Helper/commute
+Helper/checksums
+Helper/stage-update.sh
+.DS_Store
+
+# Local diagnostics and credentials
+.scratch/
+.env
+.env.*
+*.log
+*.key
+*.p12
+*.p8
+*.pem
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
