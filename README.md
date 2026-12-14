@@ -59,7 +59,7 @@ tail -20 /var/log/local.commute-sleep.log
 launchctl print system/local.commute-sleep
 ```
 
-The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records an active override. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
+The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shut, the helper relies on the separate lid switch. A missing switch reading ends the session. The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records an active override. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
 
 ## What gets installed
 

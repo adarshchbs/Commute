@@ -1,7 +1,7 @@
 static int jsonStatus(Reading r) {
-    int a=angle(), shut=lid(), flag=disabled();
+    int shut=lid(), flag=disabled();
     const char *reason=cutoff(r,0);
-    if (a<0 || shut<0 || flag<0) reason="lid sensor unavailable";
+    if ((shut==0 && angle()<0) || shut<0 || flag<0) reason="lid sensor unavailable";
     if (flag==1 && !marked()) reason="another app disabled sleep";
     if (flag==1 && marked() && !reason) reason="session active";
     double highest=0;

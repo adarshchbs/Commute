@@ -77,8 +77,10 @@ static const char *cutoff(Reading r,double elapsed) {
     return NULL;
 }
 static void report(Reading r,const char *event) {
-    eventLog(@"%s | charge %d%% AC %d low-power %d thermal %d pack %.2f/%.2f/%.2f C lid %d angle %d disabled %d",
-        event,r.pct,r.plugged,r.low,r.thermal,r.t[0],r.t[1],r.t[2],lid(),angle(),disabled());
+    int shut=lid();
+    NSString *hingeReading=shut==0 ? [@(angle()) stringValue] : @"n/a";
+    eventLog(@"%s | charge %d%% AC %d low-power %d thermal %d pack %.2f/%.2f/%.2f C lid %d angle %@ disabled %d",
+        event,r.pct,r.plugged,r.low,r.thermal,r.t[0],r.t[1],r.t[2],shut,hingeReading,disabled());
 }
 static bool pm(NSArray<NSString *> *args) {
     NSTask *task=[NSTask new];
@@ -144,10 +146,16 @@ static Action step(State *s, double time, int a, int shut, bool eligible) {
         }
         return Wait;
     }
+    // The hinge predicts closure. Once the OS confirms it, use the OS lid
+    // switch until reopening. An unreadable switch always releases the override.
+    if (s->mode==Closed) {
+        if (eligible && shut==1 && time-s->since<limits.minutes*60) return Wait;
+        s->mode=Blocked;
+        return Release;
+    }
     if (eligible && shut>=0 && a>=0) {
         if (s->mode==Closing && time-s->since<5 && shut==1) { *s=(State){Closed,0,time}; return Darken; }
         if (s->mode==Closing && time-s->since<5 && a<=48) return Wait;
-        if (s->mode==Closed && shut==1 && time-s->since<limits.minutes*60) return Wait;
     }
     s->mode=Blocked;
     return Release;
@@ -180,12 +188,13 @@ static int run(void) {
         }
         const char *reason=cutoff(r,state.mode==Closed ? time-state.since : 0);
         if (active || time>=nextLid) { shut=lid(); nextLid=time+1; }
-        int a=angle();
+        int a=state.mode==Closed ? -1 : angle();
         if (state.mode==Ready && a<=45 && state.peak-a>=3) {
             shut=lid(); limits=loadLimits(); r=sample(); reason=cutoff(r,0);
         }
         if (active && disabled()!=1) reason="sleep setting changed";
-        if (active && (shut<0 || a<0)) reason="lid sensor unavailable";
+        if (active && shut<0) reason="lid switch unavailable";
+        if (state.mode==Closing && a<0) reason="hinge angle unavailable";
         if (state.mode==Ready && shut==1) report(r,reason ?: "No override before closure");
         Action action=step(&state,time,a,shut,!reason);
         if (action==Arm) {
@@ -251,7 +260,23 @@ static int test(void) {
     assert(step(&s,7204,0,1,true)==Wait);
     s=closed;assert(step(&s,5,0,1,false)==Release);
     s=closed;assert(step(&s,5,5,0,true)==Release);
-    s=closed;assert(step(&s,5,-1,1,true)==Release);
+    s=closed;assert(step(&s,5,-1,1,true)==Wait);
+    assert(step(&s,6,-1,0,true)==Release);
+    s=closed;assert(step(&s,5,-1,1,false)==Release);
+    s=closed;assert(step(&s,7203,-1,1,true)==Release);
+    s=closed;assert(step(&s,5,-1,-1,true)==Release);
+    s=(State){Closing,40,0};assert(step(&s,1,-1,0,true)==Release);
+    for (int trigger=0;trigger<5;trigger++) {
+        s=closed;
+        Reading sample={80,0,0,true,true,{30,30,30}};
+        double elapsed=trigger==0 ? 7200 : 120;
+        if (trigger==1) sample.pct=50;
+        if (trigger==2) sample.t[0]=35;
+        if (trigger==3) sample.thermal=1;
+        if (trigger==4) sample.t[1]=NAN;
+        assert(step(&s,s.since+elapsed,-1,1,!cutoff(sample,elapsed))==Release);
+        assert(step(&s,8000,-1,1,true)==Wait);
+    }
     s=closed;assert(step(&s,5,0,-1,true)==Release);
     s=(State){Closing,40,0};assert(step(&s,5,30,0,true)==Release);
     s=(State){Ready,99,0};assert(step(&s,0,30,0,false)==Wait);
