@@ -2,11 +2,14 @@
 # Validate user startup in a throwaway home. No launchd or power changes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-base="$(mktemp -d "$PWD/build/agent.XXXXXXXX")"
+base="$(mktemp -d "$PWD/build/.agent.XXXXXXXX")"
 export HOME="$base"
 app="$base/Applications/My & Other/Commute.app"
 mkdir -p "$(dirname "$app")"
 ditto build/Commute.app "$app"
+icon="$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist")"
+cmp build/Commute.icns "$app/Contents/Resources/$icon"
+echo "PASS: installed icon matches the generated app artwork"
 # Only run the plist generation half, never load the service in this test.
 sed '/^if launchctl print/,$d' Tools/start-menu.sh > "$base/generate.sh"
 /bin/bash "$base/generate.sh" "$app"

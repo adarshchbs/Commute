@@ -7,7 +7,7 @@ if [[ -n "${APP_IDENTITY:-}${INSTALLER_IDENTITY:-}${NOTARY_PROFILE:-}" ]]; then
     : "${APP_IDENTITY:?Missing Developer ID Application}" "${INSTALLER_IDENTITY:?Missing Developer ID Installer}" "${NOTARY_PROFILE:?Missing notarytool profile}"
 fi
 ./build.sh
-stage="$(mktemp -d build/package.XXXXXXXX)"
+stage="$(mktemp -d build/.package.XXXXXXXX)"
 mkdir -p "$stage/root/Applications" "$stage/scripts" build/dist
 ditto --noextattr --noqtn build/Commute.app "$stage/root/Applications/Commute.app"
 cp Packaging/preinstall Packaging/postinstall Tools/start-menu.sh Helper/{install.sh,commute,local.commute-sleep.plist,checksums} "$stage/scripts/"
@@ -32,7 +32,10 @@ if [[ -n "${NOTARY_PROFILE:-}" ]]; then
     spctl --assess --type install --verbose=2 "$stage/Commute.pkg"
 fi
 pkgutil --expand-full "$stage/Commute.pkg" "$stage/expanded"
-codesign --verify --strict "$stage/expanded/Payload/Applications/Commute.app"
+packaged="$stage/expanded/Payload/Applications/Commute.app"
+codesign --verify --strict "$packaged"
+icon="$(plutil -extract CFBundleIconFile raw -o - "$packaged/Contents/Info.plist")"
+cmp build/Commute.icns "$packaged/Contents/Resources/$icon"
 (cd "$stage/expanded/Scripts" && shasum -a 256 -c checksums && ./commute --test)
 for file in "$stage/expanded/Scripts/"{preinstall,postinstall,install.sh,start-menu.sh}; do bash -n "$file"; done
 mv -f "$stage/Commute.pkg" "$pkg"

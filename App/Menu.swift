@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import SwiftUI
 
 @MainActor
@@ -52,19 +53,49 @@ final class Model: ObservableObject {
     }
 }
 
+// Use the same full-color resource as Finder, including when paused.
+@MainActor
+private enum AppIcon {
+    static let artwork: NSImage = {
+        guard let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+              let url = Bundle.main.url(forResource: file, withExtension: nil),
+              let image = NSImage(contentsOf: url), image.isValid else {
+            preconditionFailure("Missing or unreadable application icon")
+        }
+        image.isTemplate = false
+        return image
+    }()
+
+    static let menu: NSImage = {
+        let image = artwork.copy() as! NSImage
+        image.size = NSSize(width: 22, height: 22)
+        return image
+    }()
+}
+
 #if !SCREENSHOT
 @main
 struct CommuteMenu: App {
     @StateObject private var model = Model()
     @StateObject private var updates = UpdateModel()
+
+    init() {
+        // launchd starts our executable directly, outside Launch Services.
+        let status = LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
+        if status != noErr { NSLog("Commute registration failed (%d)", status) }
+        NSApplication.shared.applicationIconImage = AppIcon.artwork
+    }
+
     var body: some Scene {
         MenuBarExtra {
             Panel(updates: updates, model: model)
         } label: {
-            Image(systemName: model.limits.enabled ? "laptopcomputer" : "pause.circle")
-                .accessibilityLabel("Commute")
-                .help("Commute")
+            Image(nsImage: AppIcon.menu)
+                .renderingMode(.original)
+                .accessibilityLabel(model.limits.enabled ? "Commute" : "Commute paused")
+                .help(model.limits.enabled ? "Commute" : "Commute paused")
                 .task {
+                    await model.refresh()
                     while !Task.isCancelled {
                         await updates.check(manual: false)
                         do { try await Task.sleep(for: .seconds(3600)) }
@@ -100,7 +131,10 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            HStack {
+            HStack(spacing: 6) {
+                Image(nsImage: AppIcon.artwork)
+                    .renderingMode(.original).resizable().frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("Commute").font(.system(size: 17, weight: .semibold))
