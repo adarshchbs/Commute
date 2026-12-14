@@ -16,11 +16,20 @@ import Foundation
         let saved = try Data(contentsOf: url)
         precondition(String(decoding: saved, as: UTF8.self) == "0 005 90 30\n")
         do {
-            try Limits(minutes: 125).write(to: url.path)
+            try Limits(minutes: 241).write(to: url.path)
             fatalError("invalid duration accepted")
         } catch SettingsError.invalid { }
         let after = try Data(contentsOf: url)
         precondition(after == saved)
+        for minutes in stride(from: 5, through: 240, by: 5) {
+            let settings = Limits(minutes: minutes)
+            try settings.write(to: url.path)
+            let bytes = try Data(contentsOf: url)
+            precondition(bytes.count == 12 && bytes == settings.record)
+        }
+        precondition(Limits(minutes: 125).durationLabel == "2 hr 5 min")
+        precondition(Limits(minutes: 235).durationLabel == "3 hr 55 min")
+        precondition(Limits(minutes: 240).durationLabel == "4 hr")
         for value in [29, 91] {
             do {
                 try Limits(reserve: value).write(to: url.path)

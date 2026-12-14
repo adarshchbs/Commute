@@ -3,7 +3,13 @@ import Darwin
 
 struct Limits: Equatable, Sendable {
     var enabled = true
+    static let minuteRange = 5...240
     var minutes = 120
+    var durationLabel: String {
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = "\(minutes / 60) hr"
+        return minutes % 60 == 0 ? hours : "\(hours) \(minutes % 60) min"
+    }
     static let reserveRange = 30...90
     var reserve = 50
     var temperature = 35
@@ -13,7 +19,7 @@ struct Limits: Equatable, Sendable {
     }
 
     func write(to path: String = "/Library/Application Support/local.commute-sleep/limits") throws {
-        guard (5...120).contains(minutes), Self.reserveRange.contains(reserve),
+        guard Self.minuteRange.contains(minutes), Self.reserveRange.contains(reserve),
               (30...35).contains(temperature) else { throw SettingsError.invalid }
         let fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -44,6 +50,8 @@ struct Snapshot: Decodable, Sendable {
     let heat: Double
     let thermal: Int
     let low: Bool
+    let automaticLowPower: Bool?
+    let maxMinutes: Int?
     let reason: String
     let valid: Bool
     let enabled: Bool
@@ -58,7 +66,8 @@ struct Snapshot: Decodable, Sendable {
         case "ready": "Ready for lid close"
         case "paused": "Paused"
         case "external power": "Waiting for battery power"
-        case "Low Power Mode off": "Turn on Low Power Mode"
+        case "Low Power Mode off": "Low Power Mode is off"
+        case "preparing Low Power Mode": "Switching to Low Power Mode"
         case "battery reserve": "Battery reserve reached"
         case "battery temperature cutoff": "Battery too warm"
         case "thermal pressure": "Mac is cooling down"

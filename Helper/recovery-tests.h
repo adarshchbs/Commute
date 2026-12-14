@@ -36,12 +36,25 @@
     }
     Recovery gap={0};
     State session={Closing,44,1};
-    assert(monitor(&session,&gap,1.2,-1,1,1,good,&why)==Darken);
+    Reading automatic=good;
+    automatic.low=false;
+    assert(!cutoff(automatic,0));
+    assert(monitor(&session,&gap,1.1,35,0,1,automatic,&why)==Wait);
+    assert(monitor(&session,&gap,1.2,-1,1,1,automatic,&why)==Darken);
     for (int tick=1;tick<28800;tick++) {
         int shut=tick%127==0 ? -1 : 1;
         assert(monitor(&session,&gap,1.2+tick*0.25,-1,shut,1,good,&why)==Wait);
     }
     assert(monitor(&session,&gap,7201.2,-1,1,1,good,&why)==Release);
     assert(!strcmp(why,"time limit"));
-    puts("PASS: two-hour replay, read retries, rotating gaps and simultaneous limits");
+    limits=parseLimits("1 240 50 35\n",12);
+    assert(limits.valid);
+    session=closed;
+    for (int tick=1;tick<57600;tick++) {
+        assert(monitor(&session,&gap,closed.since+tick*0.25,-1,1,1,good,&why)==Wait);
+    }
+    assert(monitor(&session,&gap,closed.since+14400,-1,1,1,good,&why)==Release);
+    assert(!strcmp(why,"time limit"));
+    limits=parseLimits(DEFAULT_LIMITS,sizeof(DEFAULT_LIMITS)-1);
+    puts("PASS: two- and four-hour replays, read retries, rotating gaps and simultaneous limits");
 }

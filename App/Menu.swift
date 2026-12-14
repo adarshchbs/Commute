@@ -85,9 +85,17 @@ struct Panel: View {
     private var ready: Bool { data?.reason == "ready" || data?.reason == "session active" }
     private var statusColor: Color { ready ? .green : (data?.reason == "paused" ? .secondary : .orange) }
     private let teal = Color(nsColor: .systemTeal)
-    private var timeLabel: String {
-        let m = model.limits.minutes
-        return m % 60 == 0 ? "\(m / 60) hr" : m < 60 ? "\(m) min" : "1 hr \(m - 60) min"
+    private var lowPowerNote: String {
+        guard let data else { return "Checking power settings…" }
+        guard data.automaticLowPower == true else {
+            return "Update the helper to switch to Low Power Mode automatically. Until then, turn it on in Battery Settings."
+        }
+        if !model.limits.enabled { return "Paused. Closing the lid leaves your power settings unchanged." }
+        return "On battery, Commute turns on Low Power Mode when the lid closes and restores your setting afterward. Keep vents clear."
+    }
+    private var minuteRange: ClosedRange<Int> {
+        // Earlier helpers reject records above two hours.
+        data?.maxMinutes == 240 ? Limits.minuteRange : 5...120
     }
 
     var body: some View {
@@ -120,6 +128,7 @@ struct Panel: View {
                     .help("Highest battery reading from TB0T, TB1T and TB2T")
                 Divider().frame(height: 32)
                 metric("Low Power", "leaf", data.map { $0.low ? "On" : "Off" } ?? "—")
+                    .help("Current macOS power mode")
             }
             .padding(.vertical, 11)
             .background(teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
@@ -135,12 +144,12 @@ struct Panel: View {
                     .disabled(model.limits == Limits(enabled: model.limits.enabled))
                     .help("Restore 2 hours, 50% and 35°C")
                 }
-                limit("Time closed", "timer", timeLabel, model.setting(\.minutes), 5...120, 5)
+                limit("Time closed", "timer", model.limits.durationLabel, model.setting(\.minutes), minuteRange, 5)
                 limit("Battery reserve", "battery.50percent", "\(model.limits.reserve)%", model.setting(\.reserve), Limits.reserveRange, 5)
                 limit("Battery temperature", "thermometer.medium", "\(model.limits.temperature)°C", model.setting(\.temperature), 30...35, 1)
             }
             .disabled(data?.valid != true)
-            Text("Requires Low Power Mode on battery. Elevated thermal pressure also ends the session. Keep vents clear.")
+            Text(lowPowerNote)
                 .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {

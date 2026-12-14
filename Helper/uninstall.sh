@@ -9,8 +9,7 @@ if launchctl print "system/$name" >/dev/null 2>&1; then
     launchctl bootout system "$plist"
 fi
 if [[ -e "$helper.active" ]]; then
-    pmset -a disablesleep 0
-    unlink "$helper.active"
+    "$helper" --recover
 fi
 if [[ -e "$plist" ]]; then unlink "$plist"; fi
 if [[ -e "$helper" ]]; then unlink "$helper"; fi

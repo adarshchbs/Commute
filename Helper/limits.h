@@ -15,7 +15,7 @@ static Limits parseLimits(const char *text, ssize_t count) {
     int minutes=(text[2]-'0')*100+(text[3]-'0')*10+text[4]-'0';
     int reserve=(text[6]-'0')*10+text[7]-'0';
     int temperature=(text[9]-'0')*10+text[10]-'0';
-    if (minutes<5 || minutes>120 || reserve<30 || reserve>90 || temperature<30 || temperature>35)
+    if (minutes<5 || minutes>240 || reserve<30 || reserve>90 || temperature<30 || temperature>35)
         return (Limits){0};
     return (Limits){true,text[0]=='1',minutes,reserve,temperature};
 }

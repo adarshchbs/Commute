@@ -35,13 +35,15 @@ The build runs the helper simulations and Swift tests. The installer checks for 
 
 ## Use
 
-1. Turn on Low Power Mode for battery power in System Settings → Battery. Disconnect the charger and connect to Wi-Fi or a hotspot.
+1. Disconnect the charger and connect to Wi-Fi or a hotspot.
 2. Click the laptop icon in the menu bar. Check for **Ready for lid close** and set the limits.
-3. Close the lid normally. The first limit reached ends the session. Opening the lid restores normal sleep.
+3. Close the lid normally. Once the lid switch confirms closure, Commute turns on Low Power Mode for battery power and checks that macOS applied it. The menu shows the current mode, so **Off** before closure is fine. If activation fails, Commute releases the sleep override.
+
+Opening the lid or reaching a limit ends the session. Commute restores your previous battery mode if it changed it, leaves any later manual change in place and never changes the charger profile. A partial closure does not switch modes.
 
 | Sleep condition | Default | Menu range |
 | --- | --- | --- |
-| Time closed | 2 hours | 5–120 minutes |
+| Time closed | 2 hours | 5–240 minutes |
 | Battery reserve | 50% | 30–90%, in 5-point steps |
 | Highest battery reading | 35°C | 30–35°C |
 
@@ -61,7 +63,7 @@ tail -20 /var/log/local.commute-sleep.log
 launchctl print system/local.commute-sleep
 ```
 
-The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shut, the helper relies on the separate lid switch. An active session retries missing sensor readings for up to two seconds. A single deadline covers the gap, even if a different reading fails. A valid cutoff still ends the session immediately. The helper logs recovery or the reason it stopped. It never starts a session with missing readings. The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records an active override. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
+The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shut, the helper relies on the separate lid switch. An active session retries missing sensor readings for up to two seconds. A single deadline covers the gap, even if a different reading fails. A valid cutoff still ends the session immediately. The helper logs recovery or the reason it stopped. It never starts a session with missing readings. The helper temporarily sets the system-wide `pmset disablesleep` flag as the hinge passes 45°. It releases the flag after five seconds if closure is interrupted. A root-owned marker records the active override and any battery mode that needs restoration after a restart. A watchdog terminates a stalled active loop after ten seconds so launchd can restart it and attempt recovery. System failures can still leave sleep disabled. If that happens, open the lid and run `sudo pmset -a disablesleep 0`.
 
 ## What gets installed
 

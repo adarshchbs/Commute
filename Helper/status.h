@@ -3,7 +3,7 @@ static int jsonStatus(Reading r) {
     const char *reason=cutoff(r,0);
     if ((shut==0 && angle()<0) || shut<0 || flag<0) reason="lid sensor unavailable";
     if (flag==1 && !marked()) reason="another app disabled sleep";
-    if (flag==1 && marked() && !reason) reason="session active";
+    if (flag==1 && marked() && !reason) reason=r.low ? "session active" : "preparing Low Power Mode";
     double highest=0;
     for (int i=0;i<3;i++) {
         if (!isfinite(r.t[i]) || r.t[i]<1) { highest=0; break; }
@@ -11,7 +11,7 @@ static int jsonStatus(Reading r) {
     }
     NSDictionary *info=@{@"reason":reason ? @(reason) : @"ready",
         @"battery":@(r.pct),@"heat":@(highest),@"thermal":@(r.thermal),
-        @"low":@(r.low),@"enabled":@(limits.enabled),@"valid":@(limits.valid),
+        @"low":@(r.low),@"automaticLowPower":@YES,@"maxMinutes":@240,@"enabled":@(limits.enabled),@"valid":@(limits.valid),
         @"minutes":@(limits.minutes),@"reserve":@(limits.reserve),
         @"temperature":@(limits.temperature)};
     NSError *error=nil;

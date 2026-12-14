@@ -70,7 +70,6 @@ static const char *confirmed(Reading r, double elapsed) {
     for (int i=0;i<3;i++)
         if (r.t[i]>=limits.temperature) return "battery temperature cutoff";
     if (r.plugged>0) return "external power";
-    if (!r.low) return "Low Power Mode off";
     if (!r.owner) return "console user changed";
     return NULL;
 }
@@ -93,16 +92,24 @@ static void report(Reading r,const char *event) {
     eventLog(@"%s | charge %d%% AC %d low-power %d thermal %d pack %.2f/%.2f/%.2f C lid %d angle %@ disabled %d",
         event,r.pct,r.plugged,r.low,r.thermal,r.t[0],r.t[1],r.t[2],shut,hingeReading,disabled());
 }
-static bool pm(NSArray<NSString *> *args) {
+static bool runPM(NSArray<NSString *> *args, NSString **output) {
     NSTask *task=[NSTask new];
     task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/pmset"];
     task.arguments=args;
+    NSPipe *pipe=output ? [NSPipe pipe] : nil;
+    if (output) task.standardOutput=pipe;
     NSError *err=nil;
     if (![task launchAndReturnError:&err]) { eventLog(@"pmset launch failed %@",err); return false; }
+    if (output) {
+        NSData *bytes=[pipe.fileHandleForReading readDataToEndOfFile];
+        *output=[[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+    }
     [task waitUntilExit];
     if (task.terminationStatus) eventLog(@"pmset %@ returned %d",args,task.terminationStatus);
     return task.terminationStatus==0;
 }
+static bool pm(NSArray<NSString *> *args) { return runPM(args,NULL); }
+#include "power-mode.h"
 static bool overrideSleep(bool enable) {
     if (!pm(@[@"-a",@"disablesleep",enable?@"1":@"0"])) return false;
     for (int i=0;i<25;i++) {
@@ -123,10 +130,12 @@ static void restore(void) {
     // launchd restarts on failure. Leave the recovery marker until verified.
     alarm(10);
     if (!overrideSleep(false)) exit(1);
+    bool restored=restoreBatteryMode(MARKER,runPM);
     if (lid()!=0) {
         eventLog(@"Requesting sleep with lid closed");
         if (!pm(@[@"sleepnow"])) exit(1);
     }
+    if (!restored) { eventLog(@"Battery mode recovery pending"); exit(1); }
     if (unlink(MARKER)) { perror("unlink marker"); exit(1); }
     alarm(0);
     eventLog(@"Restored normal sleep");
@@ -179,6 +188,7 @@ static Action monitor(State *state, Recovery *gap, double time, int a, int shut,
                       int flag, Reading r, const char **reason) {
     double elapsed=state->mode==Closed ? time-state->since : 0;
     *reason=confirmed(r,elapsed);
+    if (!*reason && state->mode==Closed && !r.low) *reason="Low Power Mode off";
     if (!*reason && flag==0) *reason="sleep setting changed";
     if (!*reason && (shut==0 && state->mode==Closed)) *reason="Lid open";
     if (!*reason && state->mode==Closing && time-state->since>=5) *reason="Closing timeout";
@@ -197,6 +207,24 @@ static Action monitor(State *state, Recovery *gap, double time, int a, int shut,
     return step(state,time,a,shut,!*reason);
 }
 
+// The hinge may reverse before closing. Wait for the lid switch before
+// changing the battery preference, then verify the effective mode with macOS.
+static bool beginClosedSession(Reading *r) {
+    limits=loadLimits();
+    *r=sample();
+    if (stopping || lid()!=1 || disabled()!=1 || cutoff(*r,0)) return false;
+    if (!r->low && !enterLowPower(MARKER,runPM)) return false;
+    double deadline=now()+2;
+    while (!stopping) {
+        limits=loadLimits();
+        *r=sample();
+        if (lid()!=1 || disabled()!=1 || cutoff(*r,0)) return false;
+        if (r->low) return true;
+        if (now()>=deadline) break;
+        usleep(50000);
+    }
+    return false;
+}
 static int run(void) {
     signal(SIGTERM,stop); signal(SIGINT,stop); signal(SIGALRM,SIG_DFL);
     if (marked()) { eventLog(@"Recovering interrupted session"); restore(); }
@@ -253,8 +281,15 @@ static int run(void) {
             if (!arm()) state.mode=Blocked;
             else { eventLog(@"Lid closing, temporary override enabled"); nextSample=0; }
         } else if (action==Darken) {
-            if (!pm(@[@"displaysleepnow"])) { state.mode=Blocked; restore(); }
-            else { report(r,"Closed session started"); nextLog=time+60; }
+            if (!pm(@[@"displaysleepnow"]) || !beginClosedSession(&r)) {
+                report(r,cutoff(r,0) ?: "Closed session startup failed");
+                state.mode=Blocked;
+                restore();
+            } else {
+                report(r,"Closed session started");
+                nextLog=time+60;
+                nextSample=0;
+            }
         } else if (action==Release) {
             report(r,reason ?: (shut==0 ? "Lid open" : "Closing timeout"));
             restore();
@@ -269,10 +304,12 @@ static int run(void) {
     return 0;
 }
 
+#include "power-tests.h"
 static int test(void) {
+    testBatteryProfile();
     Reading r={80,0,0,true,true,{30,30,30}};
     assert(cutoff(r,0));
-    assert(!parseLimits("1 121 50 35\n",12).valid);
+    assert(!parseLimits("1 241 50 35\n",12).valid);
     assert(!parseLimits("1 120 29 35\n",12).valid);
     assert(!parseLimits("1 120 91 35\n",12).valid);
     for (int reserve=30;reserve<=90;reserve+=5) {
@@ -298,7 +335,7 @@ static int test(void) {
     r.pct=50; assert(cutoff(r,0)); r.pct=51; assert(!cutoff(r,0));
     for(int i=0;i<3;i++){r.t[i]=35;assert(cutoff(r,0));r.t[i]=NAN;assert(cutoff(r,0));r.t[i]=30;}
     for(int i=1;i<=3;i++){r.thermal=i;assert(cutoff(r,0));} r.thermal=0;
-    r.low=false;assert(cutoff(r,0)); r.low=true;
+    r.low=false;assert(!cutoff(r,0)); r.low=true;
     r.plugged=1;assert(cutoff(r,0)); r.plugged=0;
     r.owner=false;assert(cutoff(r,0));
     State s={Blocked,0,0};
@@ -341,6 +378,10 @@ int main(int argc,char **argv) {
         if (argc==2 && !strcmp(argv[1],"--test")) return test();
         power=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOPMrootDomain"));
         if (argc==2 && !strcmp(argv[1],"--daemon") && geteuid()==0) return run();
+        if (argc==2 && !strcmp(argv[1],"--recover") && geteuid()==0) {
+            if (marked()) restore();
+            return 0;
+        }
         if (argc==2 && !strcmp(argv[1],"--probe")) {
             if (!setup() || lid()!=0 || angle()<20 || disabled()!=0) {
                 eventLog(@"Open the lid and check that normal sleep and lid sensing are available.");
