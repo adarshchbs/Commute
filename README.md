@@ -1,4 +1,4 @@
-<img src="Resources/Commute.png" width="92" alt="Commute app icon">
+<img src="Resources/Commute.svg" width="92" alt="Commute app icon">
 
 # Commute
 
