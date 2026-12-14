@@ -12,3 +12,7 @@ Build on an Apple silicon Mac with Swift 6. The hosted macOS jobs validate the a
 The menu verifies an Ed25519 signature over the UTF-8 prefix `Commute VERSION` followed by a newline and the package bytes. The private update key stays at `~/Library/Application Support/CommuteRelease/update.key` on the original signing Mac. Back it up securely. Only `Resources/update.pub` is public. Do not replace that key for an existing channel or installed clients will reject updates.
 
 Independent forks must change the repository URLs and identifiers and generate their own keys before shipping a first version. Compile `Tools/Sign.swift` with Swift 6 and run it with `generate` in a fresh checkout without an existing public key. Keep credentials and signing files out of source control.
+
+## Local development signing
+
+Run `./Tools/build-local.sh /path/to/reference.app` with an installed app signed by your Apple Development identity. The script matches its public certificate to an existing Keychain identity, builds Commute and checks that both local executables use the same certificate. No certificate, private key or fingerprint goes into source control. This build is for local use only. The separate publication command rebuilds with Developer ID credentials.
