@@ -52,23 +52,34 @@ final class Model: ObservableObject {
     }
 }
 
+#if !SCREENSHOT
 @main
 struct CommuteMenu: App {
     @StateObject private var model = Model()
+    @StateObject private var updates = UpdateModel()
     var body: some Scene {
         MenuBarExtra {
-            Panel(model: model)
+            Panel(updates: updates, model: model)
         } label: {
             Image(systemName: model.limits.enabled ? "laptopcomputer" : "pause.circle")
                 .accessibilityLabel("Commute")
                 .help("Commute")
-                .task { await model.refresh() }
+                .task {
+                    while !Task.isCancelled {
+                        await updates.check(manual: false)
+                        do { try await Task.sleep(for: .seconds(3600)) }
+                        catch { return }
+                    }
+                }
         }
         .menuBarExtraStyle(.window)
     }
 }
 
+#endif
+
 struct Panel: View {
+    @ObservedObject var updates: UpdateModel
     @ObservedObject var model: Model
     private var data: Snapshot? { model.snapshot }
     private var ready: Bool { data?.reason == "ready" || data?.reason == "session active" }
@@ -83,7 +94,10 @@ struct Panel: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Commute").font(.system(size: 17, weight: .semibold))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("Commute").font(.system(size: 17, weight: .semibold))
+                        Text(UpdateModel.current).font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack(spacing: 5) {
                         Circle().fill(statusColor).frame(width: 7, height: 7)
                         Text(model.readError != nil ? "Helper unavailable" : data?.title ?? "Checking Mac…")
@@ -141,6 +155,8 @@ struct Panel: View {
                 }.help("Open session log").accessibilityLabel("Open session log")
             }
             Divider()
+            UpdateMenu(updates: updates)
+            Divider()
             HStack {
                 Button("Battery Settings…") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") {
@@ -155,12 +171,14 @@ struct Panel: View {
         }
         .padding(16).frame(width: 344).fixedSize(horizontal: false, vertical: true)
         .task {
+            #if !SCREENSHOT
             while !Task.isCancelled {
                 await model.refresh()
                 do { try await Task.sleep(for: .seconds(4)) }
                 catch is CancellationError { return }
                 catch { model.readError = error.localizedDescription; return }
             }
+            #endif
         }
     }
 

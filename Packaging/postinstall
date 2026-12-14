@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+cd "$(dirname "$0")"
+[[ "$3" == / ]]
+uid="$(stat -f %u /dev/console)"
+[[ "$uid" -ge 500 ]]
+user="$(id -un "$uid")"
+codesign --verify --strict /Applications/Commute.app
+SUDO_UID="$uid" SUDO_GID="$(id -g "$user")" ./install.sh
+# Let the desktop user write their own LaunchAgent. The root process never
+# sources files in the user's home or writes through a user-controlled path.
+launchctl asuser "$uid" sudo -H -u "#$uid" /bin/bash -s -- /Applications/Commute.app < start-menu.sh

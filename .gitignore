@@ -16,3 +16,9 @@ Helper/stage-update.sh
 *.mobileprovision
 *.xcuserstate
 xcuserdata/
+*.pkg
+*.pkg.sig
+*.pkg.sha256
+*.pfx
+*.cer
+*.provisionprofile

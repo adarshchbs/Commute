@@ -1,6 +1,10 @@
 import Foundation
 @main struct Tests {
     static func main() throws {
+        try testUpdates()
+        if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--package" {
+            try verifyPackage(CommandLine.arguments[2], version: CommandLine.arguments[3])
+        }
         let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         let url = dir.appendingPathComponent("limits")

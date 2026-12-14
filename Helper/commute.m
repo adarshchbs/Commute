@@ -263,6 +263,22 @@ int main(int argc,char **argv) {
         if (argc==2 && !strcmp(argv[1],"--test")) return test();
         power=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOPMrootDomain"));
         if (argc==2 && !strcmp(argv[1],"--daemon") && geteuid()==0) return run();
+        if (argc==2 && !strcmp(argv[1],"--probe")) {
+            if (!setup() || lid()!=0 || angle()<20 || disabled()!=0) {
+                eventLog(@"Open the lid and check that normal sleep and lid sensing are available.");
+                return 1;
+            }
+            Reading r=sample();
+            if (r.pct<0 || r.pct>100 || r.plugged<0) return 1;
+            for (int i=0;i<3;i++) {
+                if (!isfinite(r.t[i]) || r.t[i]<1 || r.t[i]>100) {
+                    eventLog(@"Required battery sensor is unavailable.");
+                    return 1;
+                }
+            }
+            puts("Compatible lid and battery readings");
+            return 0;
+        }
         bool asJSON=argc==2 && !strcmp(argv[1],"--json");
         if (argc!=1 && !asJSON) return 64;
         limits=loadLimits();

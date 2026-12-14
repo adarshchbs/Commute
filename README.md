@@ -1,12 +1,25 @@
+<img src="Resources/Commute.png" width="92" alt="Commute app icon">
+
 # Commute
+
+[![macOS build](https://github.com/adarshchbs/Commute/actions/workflows/macos.yml/badge.svg)](https://github.com/adarshchbs/Commute/actions/workflows/macos.yml)
+[Releases](https://github.com/adarshchbs/Commute/releases) · [Test coverage](docs/Testing.md) · [MIT license](LICENSE)
 
 Commute keeps an Apple silicon MacBook awake on battery when you close the lid. The display turns off while local processes, containers and network requests can continue. You can pause automatic activation from the menu bar.
 
-**Experimental.** Commute requires an Apple silicon MacBook with a compatible lid-angle sensor and three battery temperature sensors. Sensor availability varies by model and macOS version.
+<p><img src="docs/ready.png" width="344" alt="Commute ready for lid close, with battery readings and three sleep limits"> <img src="docs/paused.png" width="344" alt="Commute paused in dark mode with a 35% reserve"></p>
+
+*Native menu views with sample readings.*
+
+**Beta.** Commute requires macOS 14 or later and an Apple silicon MacBook with a compatible lid-angle sensor and three battery temperature sensors. Sensor availability varies by model and macOS version.
 
 Use a stable, ventilated surface. Running a Mac inside a closed bag can trap heat. Apple’s [10–35°C operating range](https://support.apple.com/en-ie/102336) describes the surrounding air. Commute’s battery sensors cannot measure that air or guarantee safe operation in a bag.
 
-## Install from source
+## Installation
+
+For packaged releases, get the arm64 `.pkg` from [GitHub Releases](https://github.com/adarshchbs/Commute/releases). Keep the lid open and run the installer from your desktop account. It checks the sensors before installing the app in `/Applications`, sets up the privileged helper and starts the menu at login. If no package is listed, use the source build below.
+
+### Install from source
 
 Use Xcode with Swift 6 and the macOS SDK. Run the commands below from your usual desktop account with the lid open. Review the helper and installer before granting administrator access. The build uses Apple frameworks and signs the app locally.
 
@@ -24,7 +37,7 @@ The build runs the helper simulations and Swift tests. The installer checks for 
 
 1. Turn on Low Power Mode for battery power in System Settings → Battery. Disconnect the charger and connect to Wi-Fi or a hotspot.
 2. Click the laptop icon in the menu bar. Check for **Ready for lid close** and set the limits.
-3. Close the lid normally. The shortest limit wins. Opening the lid restores normal sleep.
+3. Close the lid normally. The first limit reached ends the session. Opening the lid restores normal sleep.
 
 | Sleep condition | Default | Menu range |
 | --- | --- | --- |
@@ -53,7 +66,11 @@ The helper temporarily sets the system-wide `pmset disablesleep` flag as the hin
 - The SwiftUI app reads helper status and local session history. It writes a fixed-length preferences record to `/Library/Application Support/local.commute-sleep/limits`. The installing user owns the file in a root-owned directory.
 - The privileged helper in `/Library/PrivilegedHelperTools/local.commute-sleep` validates the record and only activates for that desktop user. It reads the hinge, power and temperature sensors, and calls `/usr/bin/pmset`.
 - The system daemon and login agent are `/Library/LaunchDaemons/local.commute-sleep.plist` and `~/Library/LaunchAgents/local.commute-menu.plist`.
-- The local session log records UTC timestamps, charge, temperature, power and lid state. The app and helper make no network requests. If you report a bug, remove identifying details and timestamps before sharing log excerpts.
+- The local session log records UTC timestamps, charge, temperature, power and lid state. The menu checks GitHub for releases daily unless you turn off **Check daily**. The update request contains no sensor data or session history. The helper makes no network requests. If you report a bug, remove identifying details and timestamps before sharing log excerpts.
+
+## Updates
+
+**Check for Updates** checks immediately. The menu offers newer beta versions and verifies the downloaded installer against a pinned public key before opening macOS Installer. macOS asks for administrator approval. The app never installs a privileged update silently. See [release and signing instructions](docs/Releasing.md).
 
 ## Remove
 
@@ -64,7 +81,7 @@ Open the lid and run from this checkout.
 sudo ./Helper/uninstall.sh
 ```
 
-The menu removal script moves the app to the Trash. The helper removal script leaves the settings and log on disk.
+The menu removal script moves the user-local source build to the Trash. For a package installation also move `/Applications/Commute.app` to the Trash in Finder. The helper removal script leaves the settings and log on disk.
 
 ## License
 

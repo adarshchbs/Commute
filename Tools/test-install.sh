@@ -1,0 +1,20 @@
+#!/bin/bash
+# Validate user startup in a throwaway home. No launchd or power changes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base="$(mktemp -d "$PWD/build/agent.XXXXXXXX")"
+export HOME="$base"
+app="$base/Applications/My & Other/Commute.app"
+mkdir -p "$(dirname "$app")"
+ditto build/Commute.app "$app"
+# Only run the plist generation half, never load the service in this test.
+sed '/^if launchctl print/,$d' Tools/start-menu.sh > "$base/generate.sh"
+/bin/bash "$base/generate.sh" "$app"
+agent=("$HOME"/Library/LaunchAgents/commute.*)
+[[ "$(plutil -extract ProgramArguments.0 raw -o - "${agent[0]}")" == "$app/Contents/MacOS/Commute" ]]
+[[ "$(plutil -extract RunAtLoad raw -o - "${agent[0]}")" == true ]]
+if ./Packaging/preinstall fixture fixture /Volumes/Unsupported; then
+    echo "Unexpectedly accepted an offline volume" >&2
+    exit 1
+fi
+echo "PASS: menu agent and install volume checks"

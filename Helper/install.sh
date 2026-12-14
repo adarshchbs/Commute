@@ -23,6 +23,7 @@ check_open() {
 check_open
 shasum -a 256 -c checksums
 plutil -lint "$name.plist"
+./commute --probe
 [[ ! -L "$config" && ! -L "$helper" && ! -L "$plist" ]]
 if [[ ! -e "$config" ]]; then
     install -d -o root -g wheel -m 755 "$config"
