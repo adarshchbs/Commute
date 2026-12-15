@@ -15,7 +15,7 @@ log=/var/log/$name.log
 check_open() {
     local power
     power="$(ioreg -r -k AppleClamshellState -d 1)"
-    if [[ -e "$helper.active" || "$power" != *'"AppleClamshellState" = No'* || "$power" != *'"SleepDisabled" = No'* ]]; then
+    if [[ -e "$helper.active" || -e "$helper.cooling" || "$power" != *'"AppleClamshellState" = No'* || "$power" != *'"SleepDisabled" = No'* ]]; then
         echo "Session active. Reopen the lid and let normal sleep resume before installing." >&2
         exit 1
     fi
@@ -36,6 +36,12 @@ fi
     echo "Another user owns the installed settings." >&2
     exit 1
 }
+if [[ ! -e "$config/precool" && ! -L "$config/precool" ]]; then
+    mkfifo -m 600 "$config/precool"
+    chown "$SUDO_UID:$SUDO_GID" "$config/precool"
+fi
+[[ -p "$config/precool" && ! -L "$config/precool" &&
+   "$(stat -f '%u:%Lp:%l' "$config/precool")" == "$SUDO_UID:600:1" ]]
 staging="$(mktemp -d /Library/PrivilegedHelperTools/commute.XXXXXXXX)"
 install -o root -g wheel -m 755 commute "$staging/commute"
 install -o root -g wheel -m 644 "$name.plist" "$staging/$name.plist"

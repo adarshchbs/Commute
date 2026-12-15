@@ -14,7 +14,8 @@ fi
 if [[ -e /Applications/Commute.app ]]; then
     [[ "$(plutil -extract CFBundleIdentifier raw -o - /Applications/Commute.app/Contents/Info.plist)" == local.commute-menu ]]
 fi
-[[ ! -e /Library/PrivilegedHelperTools/local.commute-sleep.active ]] || {
-    echo "Reopen the lid and let the current session finish." >&2; exit 1;
+[[ ! -e /Library/PrivilegedHelperTools/local.commute-sleep.active &&
+   ! -e /Library/PrivilegedHelperTools/local.commute-sleep.cooling ]] || {
+    echo "Stop Pre-cool, reopen the lid and let the current session finish." >&2; exit 1;
 }
 ./commute --probe

@@ -53,6 +53,14 @@ Commute uses the highest of the SMC battery readings `TB0T`, `TB1T` and `TB2T`. 
 
 The helper also ends the session if macOS reports elevated thermal pressure, settings become invalid, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
 
+## Pre-cool
+
+On a ventilated desk, open the lid past 50° and choose **Pre-cool → Start** in the menu. The fans can get loud. Commute asks both fans for their hardware-reported maximum speed for up to three minutes. Compare **Pack temp** with the starting reading. The countdown shows the time left and the speed of the slower fan. Cooling depends on the workload and the surrounding air. A cooler starting temperature cannot make a closed bag safe.
+
+Choose **Stop** to return control to macOS early. Closing the lid to 50° or less, elevated thermal pressure, a sensor error, or reaching your reserve on battery also ends the boost. The helper enforces the timer even if you quit the menu. Pre-cool works on battery or AC and runs independently of the automatic lid switch. It leaves workloads, power profiles and sleep settings alone. Normal session checks still apply when you close the lid.
+
+This experimental feature uses undocumented AppleSMC controls. The row appears only with a compatible two-fan controller and an updated helper. Commute checks both fans are in automatic mode before starting. Avoid running another fan controller at the same time. If restoration fails, keep the lid open, check the log, and restart the Mac if necessary.
+
 ## Verify and troubleshoot
 
 Test on a desk first. Close the lid for a minute and reopen. The log should show a session start followed by normal sleep restoration. Closing the lid too fast can put the Mac to sleep before the helper takes over.
@@ -68,7 +76,7 @@ The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shu
 ## What gets installed
 
 - The SwiftUI app reads helper status and local session history. It writes a fixed-length preferences record to `/Library/Application Support/local.commute-sleep/limits`. The installing user owns the file in a root-owned directory.
-- The privileged helper in `/Library/PrivilegedHelperTools/local.commute-sleep` validates the record and only activates for that desktop user. It reads the hinge, power and temperature sensors, and calls `/usr/bin/pmset`.
+- The privileged helper in `/Library/PrivilegedHelperTools/local.commute-sleep` validates the record and only activates for that desktop user. It reads the hinge, power and temperature sensors, and calls `/usr/bin/pmset`. Pre-cool accepts start and stop through an owner-only pipe next to the limits file. The helper records a recovery marker before changing fan modes and reverts both fans on restart.
 - The system daemon and login agent are `/Library/LaunchDaemons/local.commute-sleep.plist` and `~/Library/LaunchAgents/local.commute-menu.plist`.
 - The local session log records UTC timestamps, charge, temperature, power and lid state. The menu checks GitHub for releases daily unless you turn off **Check daily**. The update request contains no sensor data or session history. The helper makes no network requests. If you report a bug, remove identifying details and timestamps before sharing log excerpts.
 

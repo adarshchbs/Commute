@@ -8,7 +8,8 @@ import AppKit
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             let m = Model()
             m.limits = Limits(enabled: !dark, minutes: dark ? 45 : 120, reserve: dark ? 35 : 50, temperature: 35)
-            m.snapshot = Snapshot(battery: 82, heat: 29.5, thermal: 0, low: false, automaticLowPower: true, maxMinutes: 240, maxTemperature: 40,
+            let cooling = dark ? Cooling(state: "active", startHeat: 31.2, seconds: 89, rpm: 5100) : Cooling(state: "ready")
+            m.snapshot = Snapshot(cooling: cooling, battery: 82, heat: 29.5, thermal: 0, low: false, automaticLowPower: true, maxMinutes: 240, maxTemperature: 40,
                                   reason: dark ? "paused" : "ready", valid: true, enabled: !dark,
                                   minutes: m.limits.minutes, reserve: m.limits.reserve, temperature: 35)
             m.session = Session(end: Date().addingTimeInterval(-600), duration: 1830, reason: "Lid open")

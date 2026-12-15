@@ -43,7 +43,7 @@ static bool setup(void) {
     if (!svc) return false;
     hinge=IOHIDDeviceCreate(NULL,svc);
     IOObjectRelease(svc);
-    return hinge && !IOHIDDeviceOpen(hinge,0) && battery && power && smcOpen();
+    return hinge && !IOHIDDeviceOpen(hinge,0) && battery && power && (smc || smcOpen());
 }
 
 typedef struct {
@@ -125,6 +125,7 @@ static bool marked(void) {
     if (errno!=ENOENT) { perror("marker"); exit(1); }
     return false;
 }
+#include "precool.h"
 #include "status.h"
 static void restore(void) {
     // launchd restarts on failure. Leave the recovery marker until verified.
@@ -227,9 +228,12 @@ static bool beginClosedSession(Reading *r) {
 }
 static int run(void) {
     signal(SIGTERM,stop); signal(SIGINT,stop); signal(SIGALRM,SIG_DFL);
+    if (coolingMarked()) finishCooling();
     if (marked()) { eventLog(@"Recovering interrupted session"); restore(); }
     if (!setup()) { eventLog(@"Sensor setup failed"); return 1; }
     limits=loadLimits();
+    int requests=coolingPipe();
+    double cooling=0,nextCooling=0;
     State state={Blocked,0,0};
     Recovery gap={0};
     Reading r=sample();
@@ -239,7 +243,7 @@ static int run(void) {
     while (!stopping) @autoreleasepool {
         double time=now();
         bool active=state.mode==Closing || state.mode==Closed;
-        if (active) alarm(10);
+        if (active || cooling) alarm(10);
         if (time>=nextSample || gap.deadline) {
             if (missingTemperature(r)) {
                 // A power transition can invalidate the controller connection.
@@ -260,6 +264,11 @@ static int run(void) {
         const char *reason=cutoff(r,state.mode==Closed ? time-state.since : 0);
         if (active || time>=nextLid) { shut=lid(); nextLid=time+1; }
         int a=state.mode==Closed || shut==1 ? -1 : angle();
+        // Hand the fans back before the hinge can arm the sleep override.
+        if (requests>=0 && (time>=nextCooling || (cooling && a<=50))) {
+            serviceCooling(requests,&cooling,r,shut,a,active);
+            nextCooling=time+0.25;
+        }
         if (state.mode==Ready && a<=45 && state.peak-a>=3) {
             shut=lid(); limits=loadLimits(); r=sample(); reason=cutoff(r,0);
         }
@@ -300,13 +309,16 @@ static int run(void) {
         usleep(gap.deadline ? 100000 : state.mode==Closed ? 250000 :
                state.mode==Closing ? 25000 : reason ? 500000 : 40000);
     }
+    if (cooling) finishCooling();
     if (marked()) restore();
     return 0;
 }
 
 #include "power-tests.h"
+#include "precool-tests.h"
 static int test(void) {
     testBatteryProfile();
+    testCooling();
     Reading r={80,0,0,true,true,{30,30,30}};
     assert(cutoff(r,0));
     assert(!parseLimits("1 241 50 35\n",12).valid);
@@ -386,6 +398,7 @@ int main(int argc,char **argv) {
         power=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOPMrootDomain"));
         if (argc==2 && !strcmp(argv[1],"--daemon") && geteuid()==0) return run();
         if (argc==2 && !strcmp(argv[1],"--recover") && geteuid()==0) {
+            if (coolingMarked()) finishCooling();
             if (marked()) restore();
             return 0;
         }

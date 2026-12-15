@@ -46,7 +46,39 @@ enum SettingsError: LocalizedError {
     }
 }
 
+struct Cooling: Decodable, Sendable {
+    let state: String?
+    var startHeat: Double?
+    var seconds: Int?
+    var rpm: Int?
+    var active: Bool { state == "active" }
+
+    var detail: String {
+        if active, let seconds, let startHeat, let rpm {
+            return String(format: "%d:%02d left · %.1f°C start · %d rpm", seconds / 60, seconds % 60, startHeat, rpm)
+        }
+        switch state {
+        case "busy": return "Fans already under manual control."
+        case "blocked": return "Open the lid and check power and thermal status."
+        default: return "Boost both fans for 3 min with the lid open."
+        }
+    }
+
+    static func request(_ start: Bool, path: String = "/Library/Application Support/local.commute-sleep/precool") throws {
+        let fd = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+        guard fd >= 0 else { throw SettingsError.helper }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFIFO, info.st_uid == getuid(),
+              info.st_mode & 0o077 == 0, info.st_nlink == 1,
+              fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { throw SettingsError.invalid }
+        var byte: UInt8 = start ? 49 : 48
+        guard Darwin.write(fd, &byte, 1) == 1 else { throw SettingsError.helper }
+    }
+}
+
 struct Snapshot: Decodable, Sendable {
+    let cooling: Cooling?
     let battery: Int
     let heat: Double
     let thermal: Int

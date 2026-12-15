@@ -10,7 +10,29 @@ final class Model: ObservableObject {
     @Published var readError: String?
     @Published var saveError: String?
     @Published var logError: String?
+    @Published var changingFans = false
+    @Published var fanError: String?
     private var changes = 0
+
+    func setCooling(_ start: Bool) async {
+        guard !changingFans else { return }
+        changingFans = true
+        defer { changingFans = false }
+        fanError = nil
+        do {
+            try Cooling.request(start)
+            for _ in 0..<5 {
+                try await Task.sleep(for: .milliseconds(350))
+                await refresh()
+                if let fans = snapshot?.cooling, fans.active == start { return }
+            }
+            fanError = start ? "Fans didn’t start. Check the session log." : "Couldn’t confirm automatic fan control. Check the session log."
+        } catch is CancellationError {
+            return
+        } catch {
+            fanError = error.localizedDescription
+        }
+    }
 
     func refresh() async {
         let version = changes
@@ -169,6 +191,26 @@ struct Panel: View {
             }
             .padding(.vertical, 11)
             .background(teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            if let fans = data?.cooling, fans.state != nil {
+                HStack(spacing: 9) {
+                    Image(systemName: "fanblades").foregroundStyle(fans.active ? teal : .secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(fans.active ? "Pre-cooling" : "Pre-cool").font(.headline)
+                        Text(model.fanError ?? fans.detail)
+                            .font(.caption).monospacedDigit()
+                            .foregroundStyle(model.fanError == nil ? Color.secondary : .orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Button(fans.active ? "Stop" : "Start") {
+                        Task { await model.setCooling(!fans.active) }
+                    }
+                    .disabled(model.changingFans || (!fans.active && fans.state != "ready"))
+                    .accessibilityLabel(fans.active ? "Stop pre-cooling" : "Start pre-cooling")
+                }
+                Divider()
+            }
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Sleep at the first limit").font(.headline)
@@ -221,7 +263,7 @@ struct Panel: View {
             #if !SCREENSHOT
             while !Task.isCancelled {
                 await model.refresh()
-                do { try await Task.sleep(for: .seconds(4)) }
+                do { try await Task.sleep(for: .seconds(data?.cooling?.active == true ? 1 : 4)) }
                 catch is CancellationError { return }
                 catch { model.readError = error.localizedDescription; return }
             }

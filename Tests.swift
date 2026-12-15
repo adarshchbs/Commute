@@ -63,6 +63,27 @@ import Foundation
             let status = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
             precondition(status.temperatureRange == 30...maximum)
         }
+        do {
+            try Cooling.request(true, path: url.path)
+            fatalError("accepted a regular file as a fan command pipe")
+        } catch SettingsError.invalid { }
+        let fifo = dir.appendingPathComponent("precool").path
+        precondition(mkfifo(fifo, 0o600) == 0)
+        do {
+            try Cooling.request(true, path: fifo)
+            fatalError("accepted a request with no helper")
+        } catch SettingsError.helper { }
+        let reader = open(fifo, O_RDONLY | O_NONBLOCK)
+        precondition(reader >= 0)
+        for start in [true, false] {
+            try Cooling.request(start, path: fifo)
+            var byte: UInt8 = 0
+            precondition(read(reader, &byte, 1) == 1 && byte == (start ? 49 : 48))
+        }
+        close(reader)
+        let active = try JSONDecoder().decode(Cooling.self, from:
+            Data(#"{"state":"active","startHeat":36.5,"seconds":89,"rpm":5300}"#.utf8))
+        precondition(active.active && active.detail.contains("1:29"))
         try FileManager.default.removeItem(at: dir)
         // Synthetic data for the session history parser.
         let log = """
