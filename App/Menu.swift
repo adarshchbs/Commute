@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 final class Model: ObservableObject {
+    let connection = ConnectionMonitor()
     @Published var snapshot: Snapshot?
     @Published var limits = Limits()
     @Published var session: Session?
@@ -103,10 +104,18 @@ private enum AppIcon {
 #if !SCREENSHOT
 @main
 struct CommuteMenu: App {
-    @StateObject private var model = Model()
+    @StateObject private var model: Model
     @StateObject private var updates = UpdateModel()
 
     init() {
+        let model = Model()
+        _model = StateObject(wrappedValue: model)
+        // The monitor must survive dismissal of both the panel and its label.
+        Task {
+            do { try await model.connection.run() }
+            catch is CancellationError { return }
+            catch { model.readError = error.localizedDescription }
+        }
         // launchd starts our executable directly, outside Launch Services.
         let status = LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
         if status != noErr { NSLog("Commute registration failed (%d)", status) }
@@ -255,6 +264,8 @@ struct Panel: View {
                     Image(systemName: "doc.plaintext")
                 }.help("Open session log").accessibilityLabel("Open session log")
             }
+            Divider()
+            ConnectionMenu(monitor: model.connection)
             Divider()
             UpdateMenu(updates: updates)
             Divider()

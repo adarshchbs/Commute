@@ -2,6 +2,7 @@ import Foundation
 @main struct Tests {
     static func main() throws {
         try testUpdates()
+        try testConnection()
         if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--package" {
             try verifyPackage(CommandLine.arguments[2], version: CommandLine.arguments[3])
         }

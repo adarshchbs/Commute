@@ -6,6 +6,8 @@ Run `./Packaging/build-package.sh` and `./Tools/test-install.sh` on Apple silico
 
 Simulated fan tests cover the per-fan maximum, stalled fans, a busy controller, invalid sensors, both the 180- and 360-second deadlines, reserve, thermal pressure, hinge movement and partial failures during boost and restoration. The Swift tests verify the command pipe with and without a reader.
 
+The connection tests simulate a 51-second route loss, recovery, an intact Wi-Fi association with a missing route, disabled retries, an inactive session, failed HTTPS and a relay outage. They also check local listener selection and log deduplication. A live Wi-Fi handoff needs a separate test.
+
 ## Physical validation
 
 Use a ventilated desk with the lid open. Save work before sleep tests and have a way to wake the Mac. Record both profiles with `pmset -g custom`. Begin with Automatic on battery, the charger disconnected, and no sleep override from another tool.

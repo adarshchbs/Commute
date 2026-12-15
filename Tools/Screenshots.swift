@@ -7,6 +7,9 @@ import AppKit
         for dark in [false, true] {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             let m = Model()
+            m.connection.enabled = !dark
+            m.connection.retry = true
+            m.connection.sample = LinkSample(route: true, internet: true, server: true, edges: 4)
             m.limits = Limits(enabled: !dark, minutes: dark ? 45 : 120, reserve: dark ? 35 : 50, temperature: 35)
             let cooling = dark ? Cooling(state: "active", startHeat: 31.2, seconds: 289, rpm: 5100) : Cooling(state: "ready", maxSeconds: 360)
             m.snapshot = Snapshot(cooling: cooling, battery: 82, heat: 29.5, thermal: 0, low: false, automaticLowPower: true, maxMinutes: 240, maxTemperature: 40,

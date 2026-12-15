@@ -10,7 +10,7 @@ Tools/icon.sh
 cp build/Commute.icns Resources/EveningStarTemplate.svg Resources/update.pub LICENSE "$app/Resources/"
 cp App/Info.plist "$app/"
 plutil -lint "$app/Info.plist"
-swiftc -target arm64-apple-macosx14.0 -swift-version 6 -warnings-as-errors -parse-as-library App/Model.swift App/Updates.swift Tools/UpdateTests.swift Tests.swift -o build/Tests
+swiftc -target arm64-apple-macosx14.0 -swift-version 6 -warnings-as-errors -parse-as-library App/Model.swift App/Connection.swift App/Updates.swift Tools/UpdateTests.swift Tools/ConnectionTests.swift Tests.swift -o build/Tests
 build/Tests
 swiftc -target arm64-apple-macosx14.0 -swift-version 6 -warnings-as-errors -parse-as-library -O App/*.swift -o "$app/MacOS/Commute"
 vtool -show-build "$app/MacOS/Commute" | grep -Eq "minos +14\.0"
