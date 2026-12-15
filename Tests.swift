@@ -42,6 +42,27 @@ import Foundation
             let record = try Data(contentsOf: url)
             precondition(record == settings.record)
         }
+        for value in 30...40 {
+            try Limits(temperature: value).write(to: url.path)
+            let bytes = try Data(contentsOf: url)
+            precondition(String(decoding: bytes, as: UTF8.self) == "1 120 50 \(value)\n")
+        }
+        for value in [29, 41] {
+            do {
+                try Limits(temperature: value).write(to: url.path)
+                fatalError("out-of-range temperature accepted")
+            } catch SettingsError.invalid { }
+            let bytes = try Data(contentsOf: url)
+            precondition(bytes == Limits(temperature: 40).record)
+        }
+        for (extra, maximum) in [("", 35), (#","maxTemperature":40"#, 40), (#","maxTemperature":42"#, 40)] {
+            let json = """
+            {"battery":80,"heat":32,"thermal":0,"low":true,"reason":"ready","enabled":true,
+             "valid":true,"minutes":120,"reserve":50,"temperature":35\(extra)}
+            """
+            let status = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+            precondition(status.temperatureRange == 30...maximum)
+        }
         try FileManager.default.removeItem(at: dir)
         // Synthetic data for the session history parser.
         let log = """

@@ -183,7 +183,8 @@ struct Panel: View {
                 }
                 limit("Time closed", "timer", model.limits.durationLabel, model.setting(\.minutes), minuteRange, 5)
                 limit("Battery reserve", "battery.50percent", "\(model.limits.reserve)%", model.setting(\.reserve), Limits.reserveRange, 5)
-                limit("Battery temperature", "thermometer.medium", "\(model.limits.temperature)°C", model.setting(\.temperature), 30...35, 1)
+                limit("Battery temperature", "thermometer.medium", "\(model.limits.temperature)°C", model.setting(\.temperature),
+                      data?.temperatureRange ?? 30...35, 1)
             }
             .disabled(data?.valid != true)
             Text(lowPowerNote)

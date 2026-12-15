@@ -13,7 +13,7 @@ static int jsonStatus(Reading r) {
         @"battery":@(r.pct),@"heat":@(highest),@"thermal":@(r.thermal),
         @"low":@(r.low),@"automaticLowPower":@YES,@"maxMinutes":@240,@"enabled":@(limits.enabled),@"valid":@(limits.valid),
         @"minutes":@(limits.minutes),@"reserve":@(limits.reserve),
-        @"temperature":@(limits.temperature)};
+        @"temperature":@(limits.temperature),@"maxTemperature":@(MAX_TEMPERATURE)};
     NSError *error=nil;
     NSData *json=[NSJSONSerialization dataWithJSONObject:info options:0 error:&error];
     if (!json) { eventLog(@"%@",error); return 1; }

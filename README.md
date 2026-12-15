@@ -45,11 +45,11 @@ Opening the lid or reaching a limit ends the session. Commute restores your prev
 | --- | --- | --- |
 | Time closed | 2 hours | 5–240 minutes |
 | Battery reserve | 50% | 30–90%, in 5-point steps |
-| Highest battery reading | 35°C | 30–35°C |
+| Highest battery reading | 35°C | 30–40°C, in 1°C steps |
 
 The reserve is the charge you want left when the Mac sleeps. At or below that percentage, the helper declines to start a new session. Reset restores the three defaults and leaves the switch alone. **Quit Menu** closes the interface. To pause automatic activation, turn off the switch.
 
-Commute uses the highest of the SMC battery readings `TB0T`, `TB1T` and `TB2T`. Some readings may be aggregates. The 35°C default is a project setting.
+Commute uses the highest of the SMC battery readings `TB0T`, `TB1T` and `TB2T`. Some readings may be aggregates. Commute ends the session as soon as any reading reaches the cutoff. The default stays at 35°C. To select a higher cutoff, update both the menu and the helper.
 
 The helper also ends the session if macOS reports elevated thermal pressure, settings become invalid, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
 

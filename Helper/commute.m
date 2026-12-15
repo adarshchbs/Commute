@@ -321,7 +321,14 @@ static int test(void) {
         r.pct=reserve; assert(cutoff(r,0));
     }
     r.pct=80;
-    assert(!parseLimits("1 120 50 36\n",12).valid);
+    assert(!parseLimits("1 120 50 29\n",12).valid);
+    assert(!parseLimits("1 120 50 41\n",12).valid);
+    for (int temperature=30;temperature<=40;temperature++) {
+        char record[13];
+        int len=snprintf(record,sizeof record,"1 120 50 %02d\n",temperature);
+        limits=parseLimits(record,len);
+        assert(limits.valid && limits.temperature==temperature);
+    }
     assert(!parseLimits("1 120 50 35",11).valid);
     assert(!parseLimits("1 0+0 50 35\n",12).valid);
     limits=parseLimits("0 120 50 35\n",12);

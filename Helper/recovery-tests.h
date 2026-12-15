@@ -55,6 +55,26 @@
     }
     assert(monitor(&session,&gap,closed.since+14400,-1,1,1,good,&why)==Release);
     assert(!strcmp(why,"time limit"));
+    limits=parseLimits("1 120 50 40\n",12);
+    assert(limits.valid);
+    for (int i=0;i<3;i++) {
+        for (int above=0;above<=1;above++) {
+            session=closed;
+            gap=(Recovery){0};
+            Reading warm=good;
+            warm.t[i]=39.9;
+            assert(monitor(&session,&gap,10,-1,1,1,warm,&why)==Wait && !why);
+            warm.t[i]=40.0+above*0.1;
+            warm.t[(i+1)%3]=NAN;
+            assert(monitor(&session,&gap,11,-1,1,1,warm,&why)==Release);
+            assert(why && !strcmp(why,"battery temperature cutoff"));
+        }
+    }
+    Reading pressure=good;
+    pressure.thermal=NSProcessInfoThermalStateFair;
+    session=closed;
+    assert(monitor(&session,&gap,10,-1,1,1,pressure,&why)==Release);
+    assert(why && !strcmp(why,"thermal pressure"));
     limits=parseLimits(DEFAULT_LIMITS,sizeof(DEFAULT_LIMITS)-1);
     puts("PASS: two- and four-hour replays, read retries, rotating gaps and simultaneous limits");
 }

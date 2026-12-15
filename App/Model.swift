@@ -12,6 +12,7 @@ struct Limits: Equatable, Sendable {
     }
     static let reserveRange = 30...90
     var reserve = 50
+    static let temperatureRange = 30...40
     var temperature = 35
 
     var record: Data {
@@ -20,7 +21,7 @@ struct Limits: Equatable, Sendable {
 
     func write(to path: String = "/Library/Application Support/local.commute-sleep/limits") throws {
         guard Self.minuteRange.contains(minutes), Self.reserveRange.contains(reserve),
-              (30...35).contains(temperature) else { throw SettingsError.invalid }
+              Self.temperatureRange.contains(temperature) else { throw SettingsError.invalid }
         let fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
@@ -52,6 +53,12 @@ struct Snapshot: Decodable, Sendable {
     let low: Bool
     let automaticLowPower: Bool?
     let maxMinutes: Int?
+    let maxTemperature: Int?
+    var temperatureRange: ClosedRange<Int> {
+        // Helpers that predate maxTemperature reject settings above 35°C.
+        let range = Limits.temperatureRange
+        return range.lowerBound...min(range.upperBound, max(range.lowerBound, maxTemperature ?? 35))
+    }
     let reason: String
     let valid: Bool
     let enabled: Bool
