@@ -233,7 +233,8 @@ static int run(void) {
     if (!setup()) { eventLog(@"Sensor setup failed"); return 1; }
     limits=loadLimits();
     int requests=coolingPipe();
-    double cooling=0,nextCooling=0;
+    Cooling cooling={0};
+    double nextCooling=0;
     State state={Blocked,0,0};
     Recovery gap={0};
     Reading r=sample();
@@ -243,7 +244,7 @@ static int run(void) {
     while (!stopping) @autoreleasepool {
         double time=now();
         bool active=state.mode==Closing || state.mode==Closed;
-        if (active || cooling) alarm(10);
+        if (active || cooling.duration) alarm(10);
         if (time>=nextSample || gap.deadline) {
             if (missingTemperature(r)) {
                 // A power transition can invalidate the controller connection.
@@ -265,7 +266,7 @@ static int run(void) {
         if (active || time>=nextLid) { shut=lid(); nextLid=time+1; }
         int a=state.mode==Closed || shut==1 ? -1 : angle();
         // Hand the fans back before the hinge can arm the sleep override.
-        if (requests>=0 && (time>=nextCooling || (cooling && a<=50))) {
+        if (requests>=0 && (time>=nextCooling || (cooling.duration && a<=50))) {
             serviceCooling(requests,&cooling,r,shut,a,active);
             nextCooling=time+0.25;
         }
@@ -309,7 +310,7 @@ static int run(void) {
         usleep(gap.deadline ? 100000 : state.mode==Closed ? 250000 :
                state.mode==Closing ? 25000 : reason ? 500000 : 40000);
     }
-    if (cooling) finishCooling();
+    if (cooling.duration) finishCooling();
     if (marked()) restore();
     return 0;
 }

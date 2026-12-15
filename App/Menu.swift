@@ -10,17 +10,19 @@ final class Model: ObservableObject {
     @Published var readError: String?
     @Published var saveError: String?
     @Published var logError: String?
+    @Published var coolingDuration: Cooling.Duration = .six
     @Published var changingFans = false
     @Published var fanError: String?
     private var changes = 0
 
-    func setCooling(_ start: Bool) async {
+    func setCooling(_ duration: Cooling.Duration?) async {
+        let start = duration != nil
         guard !changingFans else { return }
         changingFans = true
         defer { changingFans = false }
         fanError = nil
         do {
-            try Cooling.request(start)
+            try Cooling.request(duration)
             for _ in 0..<5 {
                 try await Task.sleep(for: .milliseconds(350))
                 await refresh()
@@ -203,8 +205,18 @@ struct Panel: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
+                    if fans.state == "ready" && fans.supportsSix {
+                        Picker("Pre-cool duration", selection: $model.coolingDuration) {
+                            ForEach(Cooling.Duration.allCases, id: \.self) { duration in
+                                Text("\(duration.rawValue) min").tag(duration)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.segmented).controlSize(.small)
+                        .fixedSize().disabled(model.changingFans)
+                    }
                     Button(fans.active ? "Stop" : "Start") {
-                        Task { await model.setCooling(!fans.active) }
+                        let duration = fans.active ? nil : fans.duration(for: model.coolingDuration)
+                        Task { await model.setCooling(duration) }
                     }
                     .disabled(model.changingFans || (!fans.active && fans.state != "ready"))
                     .accessibilityLabel(fans.active ? "Stop pre-cooling" : "Start pre-cooling")

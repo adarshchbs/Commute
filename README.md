@@ -55,7 +55,7 @@ The helper also ends the session if macOS reports elevated thermal pressure, set
 
 ## Pre-cool
 
-On a ventilated desk, open the lid past 50° and choose **Pre-cool → Start** in the menu. The fans can get loud. Commute asks both fans for their hardware-reported maximum speed for up to three minutes. Compare **Pack temp** with the starting reading. The countdown shows the time left and the speed of the slower fan. Cooling depends on the workload and the surrounding air. A cooler starting temperature cannot make a closed bag safe.
+On a ventilated desk, open the lid past 50° and choose **3 min** or **6 min** under **Pre-cool**, then click **Start**. The menu defaults to **6 min** at launch. The fans can get loud. Commute asks both fans for their hardware-reported maximum speed for the selected duration. Older helpers support only three minutes. Compare **Pack temp** with the starting reading. The countdown shows the time left and the speed of the slower fan. Cooling depends on the workload and the surrounding air. A cooler starting temperature cannot make a closed bag safe.
 
 Choose **Stop** to return control to macOS early. Closing the lid to 50° or less, elevated thermal pressure, a sensor error, or reaching your reserve on battery also ends the boost. The helper enforces the timer even if you quit the menu. Pre-cool works on battery or AC and runs independently of the automatic lid switch. It leaves workloads, power profiles and sleep settings alone. Normal session checks still apply when you close the lid.
 

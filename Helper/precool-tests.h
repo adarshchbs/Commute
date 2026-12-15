@@ -25,9 +25,15 @@ static void testCooling(void) {
     assert(fanPair(simulatedFan,&fans));
     assert(boostFans(simulatedFan,fans));
     assert(fakeTarget[0]==5000 && fakeTarget[1]==5500);
-    assert(boostHealthy(simulatedFan,1) && !boostHealthy(simulatedFan,20));
+    assert(!coolingDuration('0') && !coolingDuration('9'));
+    Cooling shortRun={100,32,coolingDuration('1')}, longRun={100,32,coolingDuration('6')};
+    assert(shortRun.duration==180 && longRun.duration==360);
+    assert(boostHealthy(simulatedFan,shortRun,101) && !boostHealthy(simulatedFan,longRun,120));
     fakeRPM[0]=4900; fakeRPM[1]=5400;
-    assert(boostHealthy(simulatedFan,179.9) && !boostHealthy(simulatedFan,180));
+    assert(boostHealthy(simulatedFan,shortRun,279.9) && !boostHealthy(simulatedFan,shortRun,280));
+    assert(boostHealthy(simulatedFan,longRun,280) && boostHealthy(simulatedFan,longRun,459.9));
+    assert(!boostHealthy(simulatedFan,longRun,460));
+    assert(fakeTarget[0]==5000 && fakeTarget[1]==5500);
     assert(fanPair(simulatedFan,&fans) && !boostFans(simulatedFan,fans));
     failKey=modes[0];
     assert(!automaticFans(simulatedFan) && fakeMode[1]==0);
@@ -50,5 +56,5 @@ static void testCooling(void) {
     r.owner=false; assert(!canCool(r,0,90)); r.owner=true;
     r.t[1]=NAN; assert(!canCool(r,0,90));
     limits=saved;
-    puts("PASS: fan targets, timeout, hinge, thermal pressure, partial failure and recovery");
+    puts("PASS: fan targets, 3- and 6-minute timeouts, hinge, thermal pressure, partial failure and recovery");
 }

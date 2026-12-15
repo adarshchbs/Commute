@@ -64,26 +64,32 @@ import Foundation
             precondition(status.temperatureRange == 30...maximum)
         }
         do {
-            try Cooling.request(true, path: url.path)
+            try Cooling.request(.six, path: url.path)
             fatalError("accepted a regular file as a fan command pipe")
         } catch SettingsError.invalid { }
         let fifo = dir.appendingPathComponent("precool").path
         precondition(mkfifo(fifo, 0o600) == 0)
         do {
-            try Cooling.request(true, path: fifo)
+            try Cooling.request(.three, path: fifo)
             fatalError("accepted a request with no helper")
         } catch SettingsError.helper { }
         let reader = open(fifo, O_RDONLY | O_NONBLOCK)
         precondition(reader >= 0)
-        for start in [true, false] {
-            try Cooling.request(start, path: fifo)
+        let commands: [(Cooling.Duration?, UInt8)] = [(.three, 49), (.six, 54), (nil, 48)]
+        for (duration, expected) in commands {
+            try Cooling.request(duration, path: fifo)
             var byte: UInt8 = 0
-            precondition(read(reader, &byte, 1) == 1 && byte == (start ? 49 : 48))
+            precondition(read(reader, &byte, 1) == 1 && byte == expected)
         }
         close(reader)
+        let oldHelper = Cooling(state: "ready")
+        precondition(oldHelper.duration(for: .six) == .three)
+        let ready = Cooling(state: "ready", maxSeconds: 360)
+        precondition(ready.duration(for: .three) == .three && ready.duration(for: .six) == .six)
         let active = try JSONDecoder().decode(Cooling.self, from:
             Data(#"{"state":"active","startHeat":36.5,"seconds":89,"rpm":5300}"#.utf8))
         precondition(active.active && active.detail.contains("1:29"))
+        precondition(Cooling(state: "active", startHeat: 32, seconds: 360, rpm: 5200).detail.contains("6:00"))
         try FileManager.default.removeItem(at: dir)
         // Synthetic data for the session history parser.
         let log = """

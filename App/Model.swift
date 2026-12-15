@@ -47,7 +47,13 @@ enum SettingsError: LocalizedError {
 }
 
 struct Cooling: Decodable, Sendable {
+    enum Duration: Int, CaseIterable, Sendable {
+        case three = 3, six = 6
+    }
     let state: String?
+    var maxSeconds: Int?
+    var supportsSix: Bool { (maxSeconds ?? 180) >= 360 }
+    func duration(for choice: Duration) -> Duration { supportsSix ? choice : .three }
     var startHeat: Double?
     var seconds: Int?
     var rpm: Int?
@@ -60,11 +66,11 @@ struct Cooling: Decodable, Sendable {
         switch state {
         case "busy": return "Fans already under manual control."
         case "blocked": return "Open the lid and check power and thermal status."
-        default: return "Boost both fans for 3 min with the lid open."
+        default: return supportsSix ? "Max fans · Lid open" : "Max fans · 3 min · Lid open"
         }
     }
 
-    static func request(_ start: Bool, path: String = "/Library/Application Support/local.commute-sleep/precool") throws {
+    static func request(_ duration: Duration?, path: String = "/Library/Application Support/local.commute-sleep/precool") throws {
         let fd = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
         guard fd >= 0 else { throw SettingsError.helper }
         defer { close(fd) }
@@ -72,7 +78,12 @@ struct Cooling: Decodable, Sendable {
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFIFO, info.st_uid == getuid(),
               info.st_mode & 0o077 == 0, info.st_nlink == 1,
               fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { throw SettingsError.invalid }
-        var byte: UInt8 = start ? 49 : 48
+        let command: UInt8 = switch duration {
+        case .three: UInt8(ascii: "1") // Original Start command.
+        case .six: UInt8(ascii: "6")
+        case nil: UInt8(ascii: "0")
+        }
+        var byte = command
         guard Darwin.write(fd, &byte, 1) == 1 else { throw SettingsError.helper }
     }
 }
