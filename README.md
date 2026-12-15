@@ -51,7 +51,15 @@ The reserve is the charge you want left when the Mac sleeps. At or below that pe
 
 Commute uses the highest of the SMC battery readings `TB0T`, `TB1T` and `TB2T`. Some readings may be aggregates. Commute ends the session as soon as any reading reaches the cutoff. The default stays at 35°C. To select a higher cutoff, update both the menu and the helper.
 
-The helper also ends the session if macOS reports elevated thermal pressure, settings become invalid, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
+The helper also ends the session if macOS reports Serious or Critical thermal pressure, settings become invalid, the desktop user changes, the charger connects, or Low Power Mode turns off. The trigger works offline and on any network. You still need cell coverage for online work.
+
+## Automatic cooling during a session
+
+At **Fair** thermal pressure, work continues. On a compatible two-fan Mac with automatic fan control, the helper requests maximum speed from both fans. There is no separate cooling timeout. After ten continuous seconds at Nominal the helper returns control to macOS. Opening the lid or ending the session also restores automatic control. The original timer, reserve and battery temperature cutoff stay in effect.
+
+**Serious** or **Critical** pressure ends the session immediately, even below the battery cutoff. Unknown thermal states also end the session. If the boost is unavailable, the helper leaves the current fan controller alone. If fan feedback fails, the helper tries to restore automatic control. A failed restoration ends the session and the helper retries recovery on restart.
+
+These controls cannot measure airflow or make an enclosed bag safe. Use a ventilated surface.
 
 ## Pre-cool
 

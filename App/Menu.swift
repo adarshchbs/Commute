@@ -202,7 +202,10 @@ struct Panel: View {
             }
             .padding(.vertical, 11)
             .background(teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-            if let fans = data?.cooling, fans.state != nil {
+            if let fans = data?.cooling, fans.state == "session" {
+                Label(fans.detail, systemImage: "fanblades").font(.callout)
+                Divider()
+            } else if let fans = data?.cooling, fans.state != nil {
                 HStack(spacing: 9) {
                     Image(systemName: "fanblades").foregroundStyle(fans.active ? teal : .secondary)
                         .accessibilityHidden(true)

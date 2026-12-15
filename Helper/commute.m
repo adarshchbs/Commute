@@ -66,9 +66,15 @@ static const char *confirmed(Reading r, double elapsed) {
     if (!limits.enabled) return "paused";
     if (elapsed>=limits.minutes*60) return "time limit";
     if (r.pct>=0 && r.pct<=limits.reserve) return "battery reserve";
-    if (r.thermal!=NSProcessInfoThermalStateNominal) return "thermal pressure";
     for (int i=0;i<3;i++)
         if (r.t[i]>=limits.temperature) return "battery temperature cutoff";
+    switch (r.thermal) {
+        case NSProcessInfoThermalStateNominal:
+        case NSProcessInfoThermalStateFair: break;
+        case NSProcessInfoThermalStateSerious: return "serious thermal pressure";
+        case NSProcessInfoThermalStateCritical: return "critical thermal pressure";
+        default: return "unknown thermal state";
+    }
     if (r.plugged>0) return "external power";
     if (!r.owner) return "console user changed";
     return NULL;
@@ -130,16 +136,19 @@ static bool marked(void) {
 static void restore(void) {
     // launchd restarts on failure. Leave the recovery marker until verified.
     alarm(10);
-    if (!overrideSleep(false)) exit(1);
+    // A failed fan reset must never block the sleep request or power recovery.
+    bool released=overrideSleep(false);
+    bool fansOK=!coolingMarked() || restoreFans();
     bool restored=restoreBatteryMode(MARKER,runPM);
     if (lid()!=0) {
         eventLog(@"Requesting sleep with lid closed");
         if (!pm(@[@"sleepnow"])) exit(1);
     }
-    if (!restored) { eventLog(@"Battery mode recovery pending"); exit(1); }
+    if (!released || !restored) { eventLog(@"Power recovery pending"); exit(1); }
     if (unlink(MARKER)) { perror("unlink marker"); exit(1); }
     alarm(0);
     eventLog(@"Restored normal sleep");
+    if (!fansOK) exit(1);
 }
 static bool arm(void) {
     if (disabled()!=0 || lid()!=0) return false;
@@ -228,12 +237,13 @@ static bool beginClosedSession(Reading *r) {
 }
 static int run(void) {
     signal(SIGTERM,stop); signal(SIGINT,stop); signal(SIGALRM,SIG_DFL);
-    if (coolingMarked()) finishCooling();
     if (marked()) { eventLog(@"Recovering interrupted session"); restore(); }
+    else if (coolingMarked()) finishCooling();
     if (!setup()) { eventLog(@"Sensor setup failed"); return 1; }
     limits=loadLimits();
     int requests=coolingPipe();
     Cooling cooling={0};
+    SessionFans sessionFans={0};
     double nextCooling=0;
     State state={Blocked,0,0};
     Recovery gap={0};
@@ -286,6 +296,12 @@ static int run(void) {
         } else {
             action=step(&state,time,a,shut,!reason);
         }
+        // The normal session checks run first, including battery, time and power.
+        if (state.mode==Closed && action==Wait && !gap.deadline &&
+            !serviceSessionFans(&sessionFans,r,time)) {
+            reason="fan restoration failed";
+            action=step(&state,time,a,shut,false);
+        }
         if (action==Arm) {
             if (stopping) break;
             if (!arm()) state.mode=Blocked;
@@ -303,6 +319,7 @@ static int run(void) {
         } else if (action==Release) {
             report(r,reason ?: (shut==0 ? "Lid open" : "Closing timeout"));
             restore();
+            sessionFans=(SessionFans){0};
         } else if (state.mode==Closed && !gap.deadline && time>=nextLog) {
             report(r,"Closed session running"); nextLog=time+60;
         }
@@ -310,8 +327,8 @@ static int run(void) {
         usleep(gap.deadline ? 100000 : state.mode==Closed ? 250000 :
                state.mode==Closing ? 25000 : reason ? 500000 : 40000);
     }
-    if (cooling.duration) finishCooling();
     if (marked()) restore();
+    else if (cooling.duration) finishCooling();
     return 0;
 }
 
@@ -354,7 +371,9 @@ static int test(void) {
     assert(!cutoff(r,7199)); assert(cutoff(r,7200));
     r.pct=50; assert(cutoff(r,0)); r.pct=51; assert(!cutoff(r,0));
     for(int i=0;i<3;i++){r.t[i]=35;assert(cutoff(r,0));r.t[i]=NAN;assert(cutoff(r,0));r.t[i]=30;}
-    for(int i=1;i<=3;i++){r.thermal=i;assert(cutoff(r,0));} r.thermal=0;
+    r.thermal=NSProcessInfoThermalStateFair;
+    assert(!cutoff(r,0));
+    for(int i=2;i<=4;i++){r.thermal=i;assert(cutoff(r,0));} r.thermal=0;
     r.low=false;assert(!cutoff(r,0)); r.low=true;
     r.plugged=1;assert(cutoff(r,0)); r.plugged=0;
     r.owner=false;assert(cutoff(r,0));
@@ -381,7 +400,7 @@ static int test(void) {
         double elapsed=trigger==0 ? 7200 : 120;
         if (trigger==1) sample.pct=50;
         if (trigger==2) sample.t[0]=35;
-        if (trigger==3) sample.thermal=1;
+        if (trigger==3) sample.thermal=NSProcessInfoThermalStateSerious;
         if (trigger==4) sample.t[1]=NAN;
         assert(step(&s,s.since+elapsed,-1,1,!cutoff(sample,elapsed))==Release);
         assert(step(&s,8000,-1,1,true)==Wait);
@@ -399,8 +418,8 @@ int main(int argc,char **argv) {
         power=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOPMrootDomain"));
         if (argc==2 && !strcmp(argv[1],"--daemon") && geteuid()==0) return run();
         if (argc==2 && !strcmp(argv[1],"--recover") && geteuid()==0) {
-            if (coolingMarked()) finishCooling();
             if (marked()) restore();
+            else if (coolingMarked()) finishCooling();
             return 0;
         }
         if (argc==2 && !strcmp(argv[1],"--probe")) {

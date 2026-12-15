@@ -64,6 +64,7 @@ struct Cooling: Decodable, Sendable {
             return String(format: "%d:%02d left · %.1f°C start · %d rpm", seconds / 60, seconds % 60, startHeat, rpm)
         }
         switch state {
+        case "session": return "Automatic cooling · \(rpm ?? 0) rpm"
         case "busy": return "Fans already under manual control."
         case "blocked": return "Open the lid and check power and thermal status."
         default: return supportsSix ? "Max fans · Lid open" : "Max fans · 3 min · Lid open"
@@ -120,7 +121,7 @@ struct Snapshot: Decodable, Sendable {
         case "preparing Low Power Mode": "Switching to Low Power Mode"
         case "battery reserve": "Battery reserve reached"
         case "battery temperature cutoff": "Battery too warm"
-        case "thermal pressure": "Mac is cooling down"
+        case "thermal pressure", "serious thermal pressure", "critical thermal pressure": "Mac is cooling down"
         case "session active": "Keeping Mac awake"
         default: reason.prefix(1).uppercased() + reason.dropFirst()
         }

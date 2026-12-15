@@ -27,7 +27,7 @@
         assert(monitor(&session,&gap,closed.since+7199,-1,1,1,bad,&why)==Wait);
         if (trigger==0) bad.pct=50;
         if (trigger==1) bad.t[2]=35;
-        if (trigger==2) bad.thermal=1;
+        if (trigger==2) bad.thermal=NSProcessInfoThermalStateSerious;
         if (trigger==3) bad.plugged=1;
         if (trigger==4) bad.low=false;
         double when=closed.since+(trigger==5 ? 7200 : 7199.5);
@@ -62,6 +62,7 @@
             session=closed;
             gap=(Recovery){0};
             Reading warm=good;
+            warm.thermal=NSProcessInfoThermalStateFair;
             warm.t[i]=39.9;
             assert(monitor(&session,&gap,10,-1,1,1,warm,&why)==Wait && !why);
             warm.t[i]=40.0+above*0.1;
@@ -70,11 +71,32 @@
             assert(why && !strcmp(why,"battery temperature cutoff"));
         }
     }
-    Reading pressure=good;
-    pressure.thermal=NSProcessInfoThermalStateFair;
+    Reading pressure={80,0,NSProcessInfoThermalStateFair,true,true,{36.1,35.8,36.0}};
     session=closed;
-    assert(monitor(&session,&gap,10,-1,1,1,pressure,&why)==Release);
-    assert(why && !strcmp(why,"thermal pressure"));
+    SessionFans assist={0};
+    double first=closed.since+1000;
+    assert(monitor(&session,&gap,first,-1,1,1,pressure,&why)==Wait && !why);
+    assert(fanAction(&assist,pressure.thermal,first)==FansStart);
+    assist.boost=(Cooling){first,36.1,SessionBoost};
+    assert(monitor(&session,&gap,first+600,-1,1,1,pressure,&why)==Wait && !why);
+    assert(fanAction(&assist,pressure.thermal,first+600)==FansCheck);
+    assert(session.since==closed.since);
+    assert(monitor(&session,&gap,closed.since+7200,-1,1,1,pressure,&why)==Release);
+    assert(why && !strcmp(why,"time limit"));
+    for (int level=NSProcessInfoThermalStateSerious;level<=NSProcessInfoThermalStateCritical;level++) {
+        session=closed;
+        Reading elevated=pressure;
+        elevated.thermal=level;
+        elevated.t[0]=NAN;
+        assert(monitor(&session,&gap,first,-1,1,1,elevated,&why)==Release);
+        assert(why && !strcmp(why,level==NSProcessInfoThermalStateSerious ?
+                              "serious thermal pressure":"critical thermal pressure"));
+    }
+    session=closed;
+    pressure.pct=50;
+    assert(monitor(&session,&gap,first,-1,1,1,pressure,&why)==Release);
+    assert(!strcmp(why,"battery reserve"));
+    puts("PASS: Fair continues past six minutes, original timer, reserve and Serious/Critical release");
     limits=parseLimits(DEFAULT_LIMITS,sizeof(DEFAULT_LIMITS)-1);
     puts("PASS: two- and four-hour replays, read retries, rotating gaps and simultaneous limits");
 }

@@ -83,6 +83,8 @@ import Foundation
             precondition(read(reader, &byte, 1) == 1 && byte == expected)
         }
         close(reader)
+        let sessionCooling = Cooling(state: "session", rpm: 5240)
+        precondition(!sessionCooling.active && sessionCooling.detail.contains("5240 rpm"))
         let oldHelper = Cooling(state: "ready")
         precondition(oldHelper.duration(for: .six) == .three)
         let ready = Cooling(state: "ready", maxSeconds: 360)

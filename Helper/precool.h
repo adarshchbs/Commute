@@ -2,7 +2,8 @@
 // unlocks, custom speeds, or writes to temperature limits.
 #define COOL_PIPE "/Library/Application Support/local.commute-sleep/precool"
 #define COOL_MARKER "/Library/PrivilegedHelperTools/local.commute-sleep.cooling"
-enum { ShortBoost=180, LongBoost=360 };
+// Only the daemon can request session cooling. The menu can only start a timed pre-cool.
+enum { SessionBoost=-1, ShortBoost=180, LongBoost=360 };
 // Keep the original three-minute Start command compatible with older menus.
 // The only other accepted request is the six-minute preset.
 static int coolingDuration(char command) {
@@ -79,7 +80,7 @@ static bool canCool(Reading r,int shut,int a) {
 }
 static bool boostHealthy(FanTransfer bus,Cooling boost,double time) {
     double elapsed=time-boost.since;
-    if (!(elapsed>=0 && elapsed<boost.duration)) return false;
+    if (!(elapsed>=0 && (boost.duration==SessionBoost || elapsed<boost.duration))) return false;
     Fans pair;
     if (!fanPair(bus,&pair)) return false;
     for (int i=0;i<2;i++) {
@@ -96,15 +97,19 @@ static bool coolingMarked(void) {
 }
 // The helper owns the marker before the first write. On failure launchd retries
 // both fans, even when only the first fan switched to manual mode.
-static void finishCooling(void) {
+static bool restoreFans(void) {
     alarm(10);
     if ((!smc && !smcOpen()) || !automaticFans(fanTransfer)) {
         eventLog(@"Fan restoration pending");
-        exit(1);
+        return false;
     }
-    if (unlink(COOL_MARKER)) { perror("remove cooling marker"); exit(1); }
+    if (unlink(COOL_MARKER)) { perror("remove cooling marker"); return false; }
+    eventLog(@"Cooling ended, both fans automatic");
+    return true;
+}
+static void finishCooling(void) {
+    if (!restoreFans()) exit(1);
     alarm(0);
-    eventLog(@"Pre-cool ended, both fans automatic");
 }
 static bool beginCooling(Reading r,int duration,Cooling *boost) {
     Fans pair;
@@ -116,13 +121,21 @@ static bool beginCooling(Reading r,int duration,Cooling *boost) {
     if (write(fd,&record,sizeof record)!=sizeof record || fsync(fd) || close(fd)) {
         perror("save cooling marker"); exit(1);
     }
-    if (stopping || lid()!=0 || angle()<=50 || !boostFans(fanTransfer,pair)) {
-        eventLog(@"Pre-cool could not start");
-        finishCooling();
+    bool session=duration==SessionBoost;
+    bool eligible=session ? (r.thermal==NSProcessInfoThermalStateFair && marked() &&
+                              lid()==1 && disabled()==1 && r.low && !cutoff(r,0))
+                          : (lid()==0 && angle()>50);
+    if (stopping || !eligible || !boostFans(fanTransfer,pair)) {
+        eventLog(@"Fan boost could not start");
+        if (session) {
+            // Leave the marker for restore() if this write only partially succeeded.
+            if (!restoreFans()) return false;
+        } else finishCooling();
         return false;
     }
     *boost=record;
-    eventLog(@"Pre-cool started for up to %d seconds",duration);
+    if (session) eventLog(@"Session cooling started, both fans requested at maximum");
+    else eventLog(@"Pre-cool started for up to %d seconds",duration);
     return true;
 }
 static int coolingPipe(void) {
@@ -157,13 +170,55 @@ static NSDictionary *coolingStatus(Reading r,int shut,int a,int flag) {
         if (fd<0) return @{@"state":@"busy"};
         ssize_t count=read(fd,&record,sizeof record);
         close(fd);
-        if (count!=sizeof record || !isfinite(record.heat) || !isfinite(record.since) ||
-            (record.duration!=ShortBoost && record.duration!=LongBoost))
+        if (count!=sizeof record || !isfinite(record.heat) || !isfinite(record.since))
             return @{@"state":@"busy"};
+        if (record.duration==SessionBoost)
+            return @{@"state":@"session",@"rpm":@(round(fmin(pair.rpm[0],pair.rpm[1])))};
+        if (record.duration!=ShortBoost && record.duration!=LongBoost) return @{@"state":@"busy"};
         return @{@"state":@"active",@"startHeat":@(record.heat),
                  @"seconds":@(fmax(0,ceil(record.duration-(now()-record.since)))),
                  @"rpm":@(round(fmin(pair.rpm[0],pair.rpm[1])))};
     }
     if (pair.mode[0] || pair.mode[1]) return @{@"state":@"busy"};
     return @{@"maxSeconds":@(LongBoost),@"state":canCool(r,shut,a) && flag==0 ? @"ready":@"blocked"};
+}
+
+// Session cooling has no independent time limit. Keep the original session clock.
+// Avoid flapping around the nominal boundary, and never fight another controller.
+typedef struct { Cooling boost; double nominalSince; bool fallback; } SessionFans;
+typedef enum { FansIdle, FansStart, FansCheck, FansRestore } FanAction;
+static FanAction fanAction(SessionFans *state,int thermal,double time) {
+    if (thermal==NSProcessInfoThermalStateNominal) {
+        if (!state->nominalSince) state->nominalSince=time;
+        if (time-state->nominalSince>=10) {
+            state->fallback=false;
+            return state->boost.duration ? FansRestore : FansIdle;
+        }
+    } else if (thermal==NSProcessInfoThermalStateFair) {
+        state->nominalSince=0;
+        if (!state->boost.duration && !state->fallback) return FansStart;
+    }
+    return state->boost.duration ? FansCheck : FansIdle;
+}
+static bool serviceSessionFans(SessionFans *state,Reading r,double time) {
+    switch (fanAction(state,r.thermal,time)) {
+        case FansIdle: return true;
+        case FansStart:
+            if (beginCooling(r,SessionBoost,&state->boost)) return true;
+            if (coolingMarked()) return false;
+            state->fallback=true;
+            eventLog(@"Session boost unavailable, leaving fan control unchanged");
+            return true;
+        case FansCheck:
+            if (boostHealthy(fanTransfer,state->boost,time)) return true;
+            eventLog(@"Session boost lost feedback, restoring automatic fan control");
+            state->fallback=true;
+            break;
+        case FansRestore:
+            eventLog(@"Thermal state stable at nominal, returning fans to macOS");
+            break;
+    }
+    if (!restoreFans()) return false;
+    state->boost=(Cooling){0};
+    return true;
 }

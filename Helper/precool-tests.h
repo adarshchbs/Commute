@@ -34,6 +34,26 @@ static void testCooling(void) {
     assert(boostHealthy(simulatedFan,longRun,280) && boostHealthy(simulatedFan,longRun,459.9));
     assert(!boostHealthy(simulatedFan,longRun,460));
     assert(fakeTarget[0]==5000 && fakeTarget[1]==5500);
+    SessionFans automatic={0};
+    assert(fanAction(&automatic,NSProcessInfoThermalStateCritical,1)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateSerious,1)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,1)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateFair,2)==FansStart);
+    automatic.boost=(Cooling){2,36.1,SessionBoost};
+    assert(fanAction(&automatic,NSProcessInfoThermalStateFair,500)==FansCheck);
+    assert(boostHealthy(simulatedFan,automatic.boost,500));
+    fakeRPM[1]=0;
+    assert(!boostHealthy(simulatedFan,automatic.boost,501));
+    fakeRPM[1]=5400;
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,502)==FansCheck);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateFair,510)==FansCheck);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,511)==FansCheck);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,521)==FansRestore);
+    automatic=(SessionFans){.fallback=true};
+    assert(fanAction(&automatic,NSProcessInfoThermalStateFair,530)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,540)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateNominal,550)==FansIdle);
+    assert(fanAction(&automatic,NSProcessInfoThermalStateFair,551)==FansStart);
     assert(fanPair(simulatedFan,&fans) && !boostFans(simulatedFan,fans));
     failKey=modes[0];
     assert(!automaticFans(simulatedFan) && fakeMode[1]==0);
@@ -56,5 +76,5 @@ static void testCooling(void) {
     r.owner=false; assert(!canCool(r,0,90)); r.owner=true;
     r.t[1]=NAN; assert(!canCool(r,0,90));
     limits=saved;
-    puts("PASS: fan targets, 3- and 6-minute timeouts, hinge, thermal pressure, partial failure and recovery");
+    puts("PASS: sustained session cooling, fan targets, 3- and 6-minute timeouts, hinge, thermal pressure, partial failure and recovery");
 }
