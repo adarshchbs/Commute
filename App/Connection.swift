@@ -153,6 +153,9 @@ enum Connection {
         } else {
             nearby = wifi.cachedScanResults() ?? []
         }
+        // macOS can withhold SSIDs. Never guess a network from signal strength
+        // or a saved profile alone. Leave reconnection to Auto-Join in that case.
+        guard nearby.contains(where: { $0.ssidData?.isEmpty == false }) else { return [] }
         var matches = [String: Int]()
         for profile in profiles {
             guard let name = profile.ssid, validName(name), let bytes = profile.ssidData,
@@ -185,15 +188,20 @@ enum Connection {
     static func rejoin(attempt: Int) -> String {
         guard let device = wifiDevice(), let wifi = CWWiFiClient.shared().interface(withName: device),
               retryAllowed(), disconnected(device), !routes().any else { return "retry-cancelled" }
-        // macOS scans while auto-joining. Use those results first so a full
-        // scan does not delay an already visible hotspot.
-        var choices = attempt == 0 ? candidates(wifi, scan: false) : []
-        if choices.isEmpty { choices = candidates(wifi, scan: true) }
-        guard !choices.isEmpty else { return "no-saved-match" }
-        // Do not dislodge a connection that recovered during the scan.
-        guard retryAllowed(), disconnected(device), !routes().any else { return "retry-cancelled" }
-        let output = command("/usr/sbin/networksetup", ["-setairportnetwork", device, choices[attempt % choices.count]])
-        return output?.trimmingCharacters(in: .whitespacesAndNewlines) == "" ? "join-requested" : "join-failed"
+        return retrySaved(attempt: attempt, lookup: { candidates(wifi, scan: $0) }) { name in
+            // Do not dislodge a connection that recovered during the scan.
+            guard retryAllowed(), disconnected(device), !routes().any else { return "retry-cancelled" }
+            let output = command("/usr/sbin/networksetup", ["-setairportnetwork", device, name])
+            return output?.trimmingCharacters(in: .whitespacesAndNewlines) == "" ? "join-requested" : "join-failed"
+        }
+    }
+
+    static func retrySaved(attempt: Int, lookup: (Bool) -> [String], join: (String) -> String) -> String {
+        // Try cached matches first while macOS is already scanning for Auto-Join.
+        var choices = attempt == 0 ? lookup(false) : []
+        if choices.isEmpty { choices = lookup(true) }
+        guard !choices.isEmpty else { return "auto-join-only" }
+        return join(choices[attempt % choices.count])
     }
     private struct Runtime: Decodable { let pid: Int; let port: UInt16; let host: String }
     private struct Ready: Decodable { let readyConnections: Int }

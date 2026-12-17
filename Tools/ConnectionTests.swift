@@ -19,6 +19,23 @@ func testConnection() throws {
     precondition(!Connection.validName("-help") && !Connection.validName("a\nb"))
     precondition(!Connection.validName(String(repeating: "x", count: 33)))
     precondition(Connection.validName("Test hotspot"))
+    // Unavailable names or no visible saved match must leave Auto-Join alone.
+    var scans: [Bool] = []
+    let unavailable = Connection.retrySaved(attempt: 0, lookup: { scan in
+        scans.append(scan)
+        return []
+    }, join: { _ in fatalError("No verified network to join") })
+    precondition(unavailable == "auto-join-only" && scans == [false, true])
+    let cached = Connection.retrySaved(attempt: 0, lookup: { scan in
+        precondition(!scan)
+        return ["Saved"]
+    }, join: { $0 })
+    precondition(cached == "Saved")
+    let visible = Connection.retrySaved(attempt: 1, lookup: { scan in
+        precondition(scan)
+        return ["First", "Second"]
+    }, join: { $0 })
+    precondition(visible == "Second")
     var sample = LinkSample(v4: PathCheck(primary: .ok), v6: PathCheck(primary: .ok), server: true, edges: 4)
     precondition(sample.healthy)
     sample.edges = 0
@@ -69,5 +86,5 @@ func testConnection() throws {
     precondition(rotated.contains(split.record))
     try FileManager.default.removeItem(at: url.appendingPathExtension("1"))
     try FileManager.default.removeItem(at: url)
-    print("PASS: IPv4 and IPv6 outages, fallback, recovery, rotation, connection states, route and session gates, retry backoff, local relay discovery and log")
+    print("PASS: IPv4 and IPv6 outages, fallback, recovery, rotation, connection states, route and session gates, retry backoff, Auto-Join fallback, local relay discovery and log")
 }

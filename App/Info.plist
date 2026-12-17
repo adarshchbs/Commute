@@ -6,11 +6,10 @@
 <key>CFBundleIconFile</key><string>Commute.icns</string>
 <key>CFBundleName</key><string>Commute</string>
 <key>CFBundleDisplayName</key><string>Commute</string>
-<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleVersion</key><string>10</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSLocationUsageDescription</key><string>Commute needs Wi-Fi names to retry nearby saved networks during a disconnected session. It does not request coordinates or store network names.</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

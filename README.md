@@ -84,7 +84,9 @@ Checks run at launch, while viewing the panel and during closed sessions. Enable
 - `server=true edges=0` means T3 answered locally but had no ready relay connections. `unknown` means Commute could not verify the count.
 - Treat gaps as unobserved time. Short outages can occur between samples. These checks cannot diagnose the phone’s cellular signal or prove which network caused a failure.
 
-**Retry saved Wi-Fi if disconnected** requires Location Services permission for Wi-Fi names on macOS. Commute does not request coordinates. During an active closed session with Wi-Fi powered on, the menu waits for both the Wi-Fi link and network route to disappear before attempting to rejoin a visible saved WPA2 or WPA3 network. It ranks matching profiles by signal and tries alternatives with increasing delays, up to one minute between attempts. Any matching saved profile may be tried. Forget networks you no longer trust. macOS handles authentication. A captive portal or a network without upstream access may still require intervention.
+**Retry saved Wi-Fi if disconnected** works only during a closed session when Wi-Fi is powered on, the link is down and no network route remains. Commute checks for a nearby saved WPA2 or WPA3 network and retries with increasing delays, up to one minute between attempts. It ranks matching profiles by signal strength and can try any matching saved network. Forget networks you no longer trust. macOS handles credentials.
+
+Commute never requests Location Services. macOS may hide nearby network names. When Commute cannot verify a match, it logs `auto-join-only` and leaves reconnection to macOS. Enable **Auto-Join** in Wi-Fi settings for trusted networks you want the Mac to rejoin. Monitoring continues either way.
 
 All three options are off by default on new installations. Keep the menu running. The monitor does not change a working association, restart T3, replace a tunnel or prevent sleep. Sleep, thermal pressure and loss of mobile service can interrupt remote access. Keep the Mac ventilated.
 

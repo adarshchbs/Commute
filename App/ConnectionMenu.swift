@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import CoreLocation
 
 @MainActor
 final class ConnectionMonitor: ObservableObject {
@@ -8,7 +7,6 @@ final class ConnectionMonitor: ObservableObject {
         didSet {
             #if !SCREENSHOT
             UserDefaults.standard.set(enabled, forKey: Connection.enabledKey)
-            if enabled && retry { checkPermission() }
             #endif
             sample = nil
             nextProbe = .distantPast
@@ -26,23 +24,10 @@ final class ConnectionMonitor: ObservableObject {
         didSet {
             #if !SCREENSHOT
             UserDefaults.standard.set(retry, forKey: Connection.retryKey)
-            if enabled && retry { checkPermission() }
             #endif
         }
     }
     @Published var sample: LinkSample?
-    @Published private(set) var needsPermission = false
-    private lazy var location = CLLocationManager()
-    private func checkPermission() {
-        if location.authorizationStatus == .notDetermined {
-            location.requestWhenInUseAuthorization()
-        }
-    }
-    private func updatePermission() {
-        let status = location.authorizationStatus
-        let blocked = status != .authorizedAlways
-        if blocked != needsPermission { needsPermission = blocked }
-    }
     var visible = false {
         didSet { if visible { nextProbe = .distantPast; sample = nil } }
     }
@@ -65,21 +50,10 @@ final class ConnectionMonitor: ObservableObject {
     // The app starts one monitor for its entire lifetime.
     func run() async throws {
         defer { closeSession() }
-        if enabled {
-            log.record("monitor-ready")
-            if retry { checkPermission() }
-        }
-        var lastBlocked: Bool?
+        if enabled { log.record("monitor-ready") }
         var lastContext = ""
         var initialCheck = enabled
         while !Task.isCancelled {
-            if enabled && retry {
-                updatePermission()
-                if lastBlocked != needsPermission {
-                    log.record(needsPermission ? "wifi-permission-needed" : "wifi-permission-granted")
-                    lastBlocked = needsPermission
-                }
-            }
             let closed = enabled && Connection.marked
             if closed && activity == nil {
                 activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
@@ -91,7 +65,7 @@ final class ConnectionMonitor: ObservableObject {
                 initialCheck = false
                 let routes = Connection.routes()
                 let route = routes.any
-                if closed && retry && !needsPermission && !route {
+                if closed && retry && !route {
                     let offline = await Task.detached {
                         Connection.wifiDevice().map(Connection.disconnected) ?? false
                     }.value
@@ -169,14 +143,7 @@ struct ConnectionMenu: View {
                 Toggle("Keep checking while awake", isOn: $monitor.background)
                     .help("Check about once a minute outside sessions, even with the menu closed. Never keeps the Mac awake.")
                 Toggle("Retry saved Wi-Fi if disconnected", isOn: $monitor.retry)
-                    .help("Only while the lid is closed and both the network route and Wi-Fi link are down. macOS handles saved credentials.")
-                if monitor.retry && monitor.needsPermission {
-                    Button("Allow Wi-Fi names in Location Services…") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }.buttonStyle(.link).font(.caption)
-                }
+                    .help("During a closed session, retry only when Wi-Fi and all routes are down. If network names are unavailable, macOS Auto-Join handles reconnection.")
             }
         }
         .controlSize(.small)
