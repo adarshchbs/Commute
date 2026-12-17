@@ -71,13 +71,22 @@ This experimental feature uses undocumented AppleSMC controls. The row appears o
 
 ## Phone access and Wi-Fi recovery
 
-Join the travel hotspot before leaving other Wi-Fi coverage. With **Check T3 connection** enabled, open the menu and wait for an internet result and a positive relay count. Open a thread from the phone to confirm end-to-end access. The Mac can verify its own server and Cloudflare connections, but it cannot verify the phone’s sign-in, mobile coverage or rendered thread.
+Join the travel hotspot before leaving other Wi-Fi coverage. With **Monitor internet & T3** enabled, open the menu and wait for an internet result and a positive relay count. Open a thread from the phone to confirm end-to-end access. The Mac can verify its own server and Cloudflare connections, but it cannot verify the phone’s sign-in, mobile coverage or rendered thread.
 
-The menu checks the system route, Apple’s HTTPS connectivity page, the local T3 environment descriptor and the T3-owned Cloudflare connector’s loopback readiness endpoint. Checks run at launch, while viewing the panel and during closed sessions. Normal checks are about 20 seconds apart. The monitor retries sooner after a failed check or a route change. **Log** opens a local, size-limited record of status changes and periodic samples in `~/Library/Logs/Commute-connection.log`. Times are UTC. The log omits network names, addresses and credentials.
+The menu checks IPv4 and IPv6 separately. For each available route it requests Apple’s small HTTPS connectivity page. If that fails it checks Cloudflare’s connectivity endpoint over the same protocol. Commute verifies the address family of the connection. It also checks the local T3 server and the T3-owned Cloudflare connector’s readiness endpoint. A working relay can coexist with an IPv4 outage.
+
+Checks run at launch, while viewing the panel and during closed sessions. Enable **Keep checking while awake** to continue outside sessions with the panel closed. Healthy checks run about every 20 seconds in the panel or a session and every minute in the background. Failures prompt faster checks. Checks do not wake the Mac.
+
+**Log** opens `~/Library/Logs/Commute-connection.log`. It records status changes and periodic samples with UTC timestamps. Each line identifies the context (`session`, `menu`, `awake` or `launch`). The app keeps one previous 8 MiB file with the suffix `.1`. Neither file contains network names, addresses or credentials.
+
+- `ipv4=timeout/timeout ipv6=ok` means both IPv4 probes timed out while IPv6 succeeded.
+- `dns/ok` means the first lookup failed but the second site responded. `absent` means macOS reported no route for the protocol. A single-protocol network can be healthy.
+- `server=true edges=0` means T3 answered locally but had no ready relay connections. `unknown` means Commute could not verify the count.
+- Treat gaps as unobserved time. Short outages can occur between samples. These checks cannot diagnose the phone’s cellular signal or prove which network caused a failure.
 
 **Retry saved Wi-Fi if disconnected** requires Location Services permission for Wi-Fi names on macOS. Commute does not request coordinates. During an active closed session with Wi-Fi powered on, the menu waits for both the Wi-Fi link and network route to disappear before attempting to rejoin a visible saved WPA2 or WPA3 network. It ranks matching profiles by signal and tries alternatives with increasing delays, up to one minute between attempts. Any matching saved profile may be tried. Forget networks you no longer trust. macOS handles authentication. A captive portal or a network without upstream access may still require intervention.
 
-Both options are off by default on new installations. Keep the menu running. The monitor does not change a working association, restart T3, replace a tunnel or prevent sleep. Sleep, thermal pressure and loss of mobile service can interrupt remote access. Keep the Mac ventilated.
+All three options are off by default on new installations. Keep the menu running. The monitor does not change a working association, restart T3, replace a tunnel or prevent sleep. Sleep, thermal pressure and loss of mobile service can interrupt remote access. Keep the Mac ventilated.
 
 ## Verify and troubleshoot
 
@@ -96,7 +105,7 @@ The hinge angle predicts an upcoming closure. Once macOS confirms the lid is shu
 - The SwiftUI app reads helper status and local session history. It writes a fixed-length preferences record to `/Library/Application Support/local.commute-sleep/limits`. The installing user owns the file in a root-owned directory.
 - The privileged helper in `/Library/PrivilegedHelperTools/local.commute-sleep` validates the record and only activates for that desktop user. It reads the hinge, power and temperature sensors, and calls `/usr/bin/pmset`. Pre-cool accepts start and stop through an owner-only pipe next to the limits file. The helper records a recovery marker before changing fan modes and reverts both fans on restart.
 - The system daemon and login agent are `/Library/LaunchDaemons/local.commute-sleep.plist` and `~/Library/LaunchAgents/local.commute-menu.plist`.
-- The local session log records UTC timestamps, charge, temperature, power and lid state. The menu checks GitHub for releases daily unless you turn off **Check daily**. The update request contains no sensor data or session history. The helper makes no network requests. The optional menu connection check contacts Apple as described above. If you report a bug, remove identifying details and timestamps before sharing log excerpts.
+- The local session log records UTC timestamps, charge, temperature, power and lid state. The menu checks GitHub for releases daily unless you turn off **Check daily**. The update request contains no sensor data or session history. The helper makes no network requests. The optional menu connection check contacts Apple and, on failure, Cloudflare as described above. If you report a bug, remove identifying details and timestamps before sharing log excerpts.
 
 ## Updates
 
